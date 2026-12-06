@@ -1,0 +1,5 @@
+{
+  "name": "MAX1586-compatible regulator",
+  "supported": false,
+  "connections": [{ "board_family_ids": ["asus_galaxy"] }]
+}

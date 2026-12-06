@@ -75,6 +75,7 @@ public:
     uint64_t NextGpioStatusCycle(uint64_t now);
 
     void ResetLine();
+    void ResetController();
     void Save(StateWriter& w);
     void Restore(StateReader& r);
 
@@ -91,6 +92,7 @@ private:
 
     void UpdateRun(uint64_t now);
     void AssertColdReset(uint64_t now);
+    void ClearControllerState(uint64_t now);
     void OnBitClock(uint64_t at);
     void SetBitRate(uint64_t now, bool rescale);
     void CompleteCommand(uint64_t at);

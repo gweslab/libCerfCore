@@ -4,6 +4,7 @@
 #include "pxa270_id.h"
 #include "pxa27x_clock_manager.h"
 #include "pxa27x_power_manager.h"
+#include "pxa27x_wristwatch_alarm.h"
 #include <cerfcore/core/cerf_emulator.h>
 #include <cerfcore/core/fatal.h>
 #include <cerfcore/host/guest_deep_sleep.h>
@@ -15,6 +16,8 @@
 #include "../irq_controller.h"
 #include "../pxa2xx/pxa2xx_intc.h"
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 
@@ -39,29 +42,21 @@ constexpr uint32_t kRttrReset = 0x00007FFFu;
 constexpr uint64_t kOscCrystalHz = 32768u;
 constexpr uint64_t kOscDividedHz = 13000000u / 400u;
 
-/* Table 21-7 (pages 21-17..21-19): count and alarm enables other than HZE and
-   ALE - PICE 15, PIALE 14, SWCE 12, SWALE2 11, SWALE1 9, RDALE2 7, RDALE1 5. */
-constexpr uint32_t kRtsrOtherEnables = 0x0000DAA0u;
+constexpr uint32_t kRtsrUnsupportedEnables = 0x0000DA00u;
 constexpr uint32_t kRtsrLow          = 0x0000000Fu;
+constexpr std::array<uint32_t, 2> kWristwatchStatusBits{1u << 4, 1u << 6};
+constexpr uint32_t kWristwatchStatus = kWristwatchStatusBits[0] | kWristwatchStatusBits[1];
+constexpr uint32_t kWristwatchEnable = kWristwatchStatus << 1;
 
 /* Table 21-14 / 21-15 bit fields. */
 constexpr uint32_t kRdcrMask = 0x007FFFFFu;
 constexpr uint32_t kRycrMask = 0x001FFFFFu;
-
-constexpr int64_t kSecPerDay = 86400;
 
 constexpr uint32_t kRycrFromShadow = 0x80000000u;
 
 constexpr IntelRtcCounter::Traits kTraits = {
     "pxa27x", kRttrLck | 0x03FFFFFFu, kRttrLck, true, true, true,
 };
-
-int64_t FloorDiv(int64_t a, int64_t b) {
-    const int64_t q = a / b;
-    return (a % b != 0 && (a < 0) != (b < 0)) ? q - 1 : q;
-}
-
-uint32_t WomOfDay(uint32_t dom) { return (dom + 6u) / 7u; }
 
 std::chrono::year_month_day DateOf(uint32_t rycr) {
     using namespace std::chrono;
@@ -75,6 +70,8 @@ bool WristwatchDataValid(uint32_t rdcr, uint32_t rycr) {
            (rdcr & 0x3Fu) <= 59u && ((rdcr >> 17) & 0x7u) != 0u;
 }
 
+using WristwatchAlarm = Pxa27xWristwatchAlarm;
+
 class Pxa27xRtc : public Peripheral {
 public:
     using Peripheral::Peripheral;
@@ -87,6 +84,10 @@ public:
     void OnReady() override {
         rtc_.Attach(kOscDividedHz, 1u);
         rtc_.SetExtLand([this](uint32_t rdcr, uint32_t rycr) { LandWristwatch(rdcr, rycr); });
+        rtc_.SetExtTickEnabled([this] {
+            const uint32_t pending = (ww_alarm_rtsr_ >> 1) & ~ww_alarm_rtsr_;
+            return (pending & kWristwatchStatus) != 0u;
+        });
         rtc_.ResetRttr(kRttrReset);
         ResetWristwatch();
         auto& clocks = emu_.Get<Pxa27xClockManager>();
@@ -99,6 +100,7 @@ public:
         /* §21.5.2 (page 21-17): in sleep "the alarm-detect bit in the RTSR is updated if
            an RTC alarm is detected and the corresponding alarm-enable bit in the RTSR is set". */
         sleep.RegisterSleepEntryListener([this] {
+            rtc_.Advance();
             match_mark_ = rtc_.MatchEvents();
             ww_mark_    = ww_matches_;
         });
@@ -119,9 +121,10 @@ public:
             }
             const int64_t match = rtc_.SleptNsAtEdge(rtc_.EdgesToMatch());
             const int64_t now   = WristwatchNow();
-            const int64_t into  = now - FloorDiv(now, kSecPerDay) * kSecPerDay;
-            const int64_t day   = rtc_.SleptNsAtEdge(static_cast<uint64_t>(kSecPerDay - into));
-            return match < day ? match : day;
+            const int64_t alarm = std::min(alarms_[0].NextMatch(calendar_, now, WristwatchAlarm::kNoMatch),
+                                           alarms_[1].NextMatch(calendar_, now, WristwatchAlarm::kNoMatch));
+            if (alarm == WristwatchAlarm::kNoMatch) return match;
+            return std::min(match, rtc_.SleptNsAtEdge(static_cast<uint64_t>(alarm - now)));
         });
         emu_.Get<PeripheralDispatcher>().Register(this);
         rtc_.Rearm();
@@ -154,7 +157,8 @@ private:
     void PushLevel() {
         const uint32_t rtsr = rtc_.Rtsr();
         uint32_t level = 0;
-        if ((rtsr & IntelRtcCounter::kRtsrAl) && (rtsr & IntelRtcCounter::kRtsrAle))
+        const bool wristwatch_irq = (ww_alarm_rtsr_ & (ww_alarm_rtsr_ >> 1) & kWristwatchStatus) != 0u;
+        if (wristwatch_irq || ((rtsr & IntelRtcCounter::kRtsrAl) && (rtsr & IntelRtcCounter::kRtsrAle)))
             level |= kIntcAlarmBit;
         if ((rtsr & IntelRtcCounter::kRtsrHz) && (rtsr & IntelRtcCounter::kRtsrHze))
             level |= kIntcHzBit;
@@ -173,13 +177,13 @@ private:
         return ww_base_ + static_cast<int64_t>(rtc_.HzEdges() - ww_mark_edges_);
     }
 
-    /* §21.4.2.3.5 (page 21-9): with every alarm field at its reset value of
-       zero, "the alarm occurs at 0:00:00 hours every day". */
     void CountWristwatchMatches() {
         const int64_t now = WristwatchNow();
-        if (now > ww_eval_) {
-            ww_matches_ += static_cast<uint64_t>(FloorDiv(now, kSecPerDay) -
-                                                 FloorDiv(ww_eval_, kSecPerDay));
+        for (size_t i = 0; i < alarms_.size(); ++i) {
+            if (alarms_[i].NextMatch(calendar_, ww_eval_, now) == WristwatchAlarm::kNoMatch) continue;
+            ++ww_matches_;
+            const uint32_t status = kWristwatchStatusBits[i];
+            if ((ww_alarm_rtsr_ & (status << 1)) != 0u) ww_alarm_rtsr_ |= status;
         }
         ww_eval_ = now;
     }
@@ -198,16 +202,18 @@ private:
         SetDayFields(7u, 1u, 1u);
         rycr_shadow_  = 0u;
         rycr_pending_ = false;
+        alarms_ = {};
+        ww_alarm_rtsr_ = 0;
     }
 
     /* §21.4.2 (page 21-6): "The counters subsection counts the current time and year";
        §21.4.2.3.2 (page 21-8): "Any attempt to write invalid or incorrect data to the
        counter registers results in unpredictable behavior." */
     void SetDayFields(uint32_t dow, uint32_t wom, uint32_t dom) {
-        dow_        = dow;
-        dow_day_    = FloorDiv(ww_base_, kSecPerDay);
-        wom_held_   = wom;
-        wom_tracks_ = wom == WomOfDay(dom);
+        calendar_.day_of_week = dow;
+        calendar_.anchor_day = Pxa27xWristwatchCalendar::EpochDay(ww_base_);
+        calendar_.held_week = wom;
+        calendar_.week_tracks_date = wom == Pxa27xWristwatchCalendar::WeekOfMonthForDay(dom);
     }
 
     void OnResetLine(ResetLineKind kind) {
@@ -216,6 +222,8 @@ private:
         rtc_.ResetCounter();
         if (kind == ResetLineKind::Rtc) rtc_.ResetRttr(kRttrReset);
         ResetWristwatch();
+        rtc_.Rearm();
+        PushLevel();
     }
 
     uint32_t ReadRdcr() const;
@@ -224,6 +232,8 @@ private:
     void     LandWristwatch(uint32_t rdcr, uint32_t rycr);
     void     TakeHostTime(const BcdCalendar::HostDate& host);
     void     WriteRtsr(uint32_t value);
+    void     WriteAlarmDay(WristwatchAlarm& alarm, uint32_t value);
+    void     WriteAlarmYear(WristwatchAlarm& alarm, uint32_t value);
 
     IntelRtcCounter rtc_{emu_, kTraits, [this] { OnStatus(); }};
     uint64_t        match_mark_ = 0;
@@ -232,12 +242,11 @@ private:
     int64_t         ww_eval_       = 0;
     uint64_t        ww_matches_    = 0;
     uint64_t        ww_mark_       = 0;
+    std::array<WristwatchAlarm, 2> alarms_{};
+    uint32_t        ww_alarm_rtsr_ = 0;
     uint32_t        rycr_shadow_   = 0;
     bool            rycr_pending_  = false;
-    uint32_t        dow_           = 7;
-    int64_t         dow_day_       = 0;
-    uint32_t        wom_held_      = 1;
-    bool            wom_tracks_    = true;
+    Pxa27xWristwatchCalendar calendar_{};
 };
 
 uint32_t Pxa27xRtc::ReadRdcr() const {
@@ -247,10 +256,9 @@ uint32_t Pxa27xRtc::ReadRdcr() const {
     const hh_mm_ss hms{now - days};
     /* Table 21-14 (page 21-24): "19:17 R/W DOW Day of Week-1 (Sunday) through 7
        (Saturday)", "22:20 R/W WOM Week of Month-1 (first week) through 5". */
-    const int64_t  elapsed = (days.time_since_epoch().count() - dow_day_) % 7;
-    const uint32_t dow = static_cast<uint32_t>((static_cast<int64_t>(dow_) - 1 + elapsed + 7) % 7) + 1u;
+    const uint32_t dow = calendar_.DayOfWeek(days.time_since_epoch().count());
     const uint32_t dom = unsigned{year_month_day{days}.day()};
-    const uint32_t wom = wom_tracks_ ? WomOfDay(dom) : wom_held_;
+    const uint32_t wom = calendar_.WeekOfMonth(dom);
     return (wom << 20) | (dow << 17) |
            (static_cast<uint32_t>(hms.hours().count())   << 12) |
            (static_cast<uint32_t>(hms.minutes().count()) <<  6) |
@@ -295,17 +303,31 @@ void Pxa27xRtc::TakeHostTime(const BcdCalendar::HostDate& host) {
     rtc_.Advance();
     CountWristwatchMatches();
     SetWristwatch(BcdCalendar::EpochSeconds(host.year, host.month, host.date, host.hour, host.min, host.sec));
-    SetDayFields(host.wday + 1u, WomOfDay(host.date), host.date);
+    SetDayFields(host.wday + 1u, Pxa27xWristwatchCalendar::WeekOfMonthForDay(host.date), host.date);
     rtc_.Rearm();
 }
 
 /* Table 21-7: AL / HZ clear by writing ones, ALE / HZE are read/write. */
 void Pxa27xRtc::WriteRtsr(uint32_t value) {
-    if ((value & kRtsrOtherEnables) != 0u) {
-        emu_.Get<Fatal>().Die("Pxa27xRtc: RTSR write 0x%08X enables a stopwatch, periodic or "
-                              "wristwatch alarm, which is not modelled", value);
+    if ((value & kRtsrUnsupportedEnables) != 0u) {
+        emu_.Get<Fatal>().Die("Pxa27xRtc: RTSR write 0x%08X enables a stopwatch or periodic alarm", value);
     }
+    rtc_.Advance();
+    ww_alarm_rtsr_ = ((ww_alarm_rtsr_ & ~value) & kWristwatchStatus) | (value & kWristwatchEnable);
     rtc_.WriteRtsr(value & kRtsrLow);
+}
+
+void Pxa27xRtc::WriteAlarmDay(WristwatchAlarm& alarm, uint32_t value) {
+    rtc_.Advance();
+    alarm.day = value & kRdcrMask;
+    if (alarm.year_pending != 0u) alarm.year = alarm.year_shadow;
+    alarm.year_pending = 0u;
+    rtc_.Rearm();
+}
+
+void Pxa27xRtc::WriteAlarmYear(WristwatchAlarm& alarm, uint32_t value) {
+    alarm.year_shadow = value & kRycrMask;
+    alarm.year_pending = 1u;
 }
 
 uint32_t Pxa27xRtc::ReadWord(uint32_t addr) {
@@ -313,10 +335,14 @@ uint32_t Pxa27xRtc::ReadWord(uint32_t addr) {
     switch (addr - MmioBase()) {
         case 0x00: return rtc_.Rcnr();
         case 0x04: return rtc_.Rtar();
-        case 0x08: return rtc_.Rtsr();
+        case 0x08: return rtc_.Rtsr() | ww_alarm_rtsr_;
         case 0x0C: return rtc_.Rttr();
         case 0x10: return ReadRdcr() & kRdcrMask;
         case 0x14: return ReadRycr() & kRycrMask;
+        case 0x18: return alarms_[0].day;
+        case 0x1C: return alarms_[0].year;
+        case 0x20: return alarms_[1].day;
+        case 0x24: return alarms_[1].year;
     }
     HaltUnsupportedAccess("ReadWord", addr, 0);
 }
@@ -334,6 +360,10 @@ void Pxa27xRtc::WriteWord(uint32_t addr, uint32_t value) {
             rycr_shadow_  = value & kRycrMask;
             rycr_pending_ = true;
             return;
+        case 0x18: WriteAlarmDay(alarms_[0], value);  return;
+        case 0x1C: WriteAlarmYear(alarms_[0], value); return;
+        case 0x20: WriteAlarmDay(alarms_[1], value);  return;
+        case 0x24: WriteAlarmYear(alarms_[1], value); return;
     }
     HaltUnsupportedAccess("WriteWord", addr, value);
 }
@@ -344,8 +374,18 @@ void Pxa27xRtc::SaveState(StateWriter& w) {
     w.Write("rycr_shadow", rycr_shadow_);
     w.Write<uint8_t>("rycr_pending", rycr_pending_ ? 1u : 0u);
     w.Write("ww_dow", (ReadRdcr() >> 17) & 0x7u);
-    w.Write("ww_wom_held", wom_held_);
-    w.Write<uint8_t>("ww_wom_tracks", wom_tracks_ ? 1u : 0u);
+    w.Write("ww_wom_held", calendar_.held_week);
+    w.Write<uint8_t>("ww_wom_tracks", calendar_.week_tracks_date ? 1u : 0u);
+    w.Write("ww_alarm_rtsr", ww_alarm_rtsr_);
+    for (uint32_t i = 0; i < alarms_.size(); ++i) {
+        const auto& alarm = alarms_[i];
+        w.BeginFrame(i);
+        w.Write("rdar", alarm.day);
+        w.Write("ryar", alarm.year);
+        w.Write("ryar_shadow", alarm.year_shadow);
+        w.Write("ryar_pending", alarm.year_pending);
+        w.EndFrame();
+    }
 }
 
 void Pxa27xRtc::RestoreState(StateReader& r) {
@@ -357,17 +397,38 @@ void Pxa27xRtc::RestoreState(StateReader& r) {
     r.Read("rycr_shadow", rycr_shadow_);
     r.Read("rycr_pending", pending);
     r.Read("ww_dow", dow);
-    r.Read("ww_wom_held", wom_held_);
+    r.Read("ww_wom_held", calendar_.held_week);
     r.Read("ww_wom_tracks", tracks);
-    if (pending > 1u || tracks > 1u || dow == 0u || dow > 7u || wom_held_ > 7u) {
+    if (pending > 1u || tracks > 1u || dow == 0u || dow > 7u || calendar_.held_week > 7u) {
         r.Reject("Pxa27xRtc: restored RYCR pending %u, DOW %u, WOM %u or WOM tracking %u out of "
-                 "range", pending, dow, wom_held_, tracks);
+                 "range", pending, dow, calendar_.held_week, tracks);
     }
     rycr_pending_ = pending != 0u;
-    wom_tracks_   = tracks != 0u;
+    calendar_.week_tracks_date = tracks != 0u;
     SetWristwatch(ww_live);
-    dow_     = dow;
-    dow_day_ = FloorDiv(ww_live, kSecPerDay);
+    calendar_.day_of_week = dow;
+    calendar_.anchor_day = Pxa27xWristwatchCalendar::EpochDay(ww_live);
+    alarms_ = {};
+    ww_alarm_rtsr_ = 0u;
+    if (r.Remaining() == 0u) return;
+
+    r.Read("ww_alarm_rtsr", ww_alarm_rtsr_);
+    if ((ww_alarm_rtsr_ & ~(kWristwatchStatus | kWristwatchEnable)) != 0u)
+        r.Reject("invalid PXA27x wristwatch alarm status");
+    for (uint32_t i = 0; i < alarms_.size(); ++i) {
+        if (r.EnterFrame() != i) r.Reject("invalid PXA27x wristwatch alarm index");
+        auto& alarm = alarms_[i];
+        r.Read("rdar", alarm.day);
+        r.Read("ryar", alarm.year);
+        r.Read("ryar_shadow", alarm.year_shadow);
+        r.Read("ryar_pending", alarm.year_pending);
+        r.LeaveFrame();
+        if ((alarm.day & ~kRdcrMask) != 0u
+            || ((alarm.year | alarm.year_shadow) & ~kRycrMask) != 0u
+            || alarm.year_pending > 1u) {
+            r.Reject("invalid PXA27x wristwatch alarm register values");
+        }
+    }
 }
 
 }  // namespace

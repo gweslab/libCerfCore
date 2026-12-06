@@ -1,0 +1,1 @@
+{ "name": "Marvell CF8381", "supported": true, "connections": [{"board_family_ids": ["asus_galaxy"]}] }

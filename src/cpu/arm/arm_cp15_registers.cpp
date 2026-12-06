@@ -2,6 +2,8 @@
 
 #include <cerfcore/boards/board_context.h>
 #include <cerfcore/core/cerf_emulator.h>
+#include <cerfengine/arm/arm_mmu.h>
+#include "../../execution/engine_bridge.h"
 #include "../arm_processor_config.h"
 
 namespace cerfcore {
@@ -63,6 +65,7 @@ cerfengine::ArmResetResult ArmCp15Registers::Reset() {
     if (pending_mmu_) {
         file_.ttbr0             = pending_ttbr0_;
         file_.dacr              = pending_dacr_;
+        emu_.Get<EngineBridge>().Engine().Get<cerfengine::ArmMmu>().State()->process_id = pending_fcse_pid_;
         result.resume_mmu       = true;
         result.control_register = pending_control_;
         pending_mmu_            = false;
@@ -74,10 +77,11 @@ cerfengine::ArmResetResult ArmCp15Registers::Reset() {
     return result;
 }
 
-void ArmCp15Registers::SetPendingResumeMmu(uint32_t control, uint32_t ttbr0, uint32_t dacr) {
+void ArmCp15Registers::SetPendingResumeMmu(uint32_t control, uint32_t ttbr0, uint32_t dacr, uint32_t fcse_pid) {
     pending_control_ = control;
     pending_ttbr0_   = ttbr0;
     pending_dacr_    = dacr;
+    pending_fcse_pid_ = fcse_pid;
     pending_mmu_     = true;
 }
 

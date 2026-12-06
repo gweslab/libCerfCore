@@ -1,0 +1,7 @@
+{
+  "name": "ASUS Galaxy",
+  "soc_id": "pxa270",
+  "device_year": 2006,
+  "ga_color_depth": 16,
+  "rom_placing_mode": "flat_container"
+}

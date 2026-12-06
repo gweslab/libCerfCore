@@ -2,7 +2,9 @@
 
 #include <cerfcore/boards/board_context.h>
 #include <cerfcore/core/cerf_emulator.h>
+#include <cerfcore/state/state_stream.h>
 #include "pxa270_id.h"
+#include "pxa27x_power_i2c_device.h"
 #include "../../peripherals/peripheral_dispatcher.h"
 #include "../irq_controller.h"
 
@@ -33,14 +35,15 @@ uint32_t Pxa27xPowerI2c::ReadWord(uint32_t addr) {
 
 void Pxa27xPowerI2c::WriteWord(uint32_t addr, uint32_t value) {
     const uint32_t off = addr - MmioBase();
-    if (off == Pxa27xI2cUnit::kICR && (value & IntelI2cUnit::kIcrTransferByte) != 0u)
+    auto* device = emu_.TryGet<Pxa27xPowerI2cDevice>();
+    if (!device && off == Pxa27xI2cUnit::kICR && (value & IntelI2cUnit::kIcrTransferByte) != 0u)
         HaltUnsupportedAccess("power I2C transfer to the external voltage regulator", addr, value);
-    if (!unit_.Write(off, value, nullptr)) HaltUnsupportedAccess("WriteWord", addr, value);
+    if (!unit_.Write(off, value, device)) HaltUnsupportedAccess("WriteWord", addr, value);
     UpdateIrq();
 }
 
 void Pxa27xPowerI2c::ResetRegisters() {
-    unit_.Reset(nullptr);
+    unit_.Reset(emu_.TryGet<Pxa27xPowerI2cDevice>());
     UpdateIrq();
 }
 
@@ -55,8 +58,20 @@ void Pxa27xPowerI2c::UpdateIrq() {
     else                         intc.DeAssertIrq(kIntcPowerI2c);
 }
 
-void Pxa27xPowerI2c::SaveState(StateWriter& w) { unit_.SaveState(w); }
+void Pxa27xPowerI2c::SaveState(StateWriter& w) {
+    unit_.SaveState(w);
+    if (auto* device = emu_.TryGet<Pxa27xPowerI2cDevice>()) device->SaveState(w);
+}
 
-void Pxa27xPowerI2c::RestoreState(StateReader& r) { unit_.RestoreState(r); }
+void Pxa27xPowerI2c::RestoreState(StateReader& r) {
+    unit_.RestoreState(r);
+    if (auto* device = emu_.TryGet<Pxa27xPowerI2cDevice>(); device && r.Remaining() != 0)
+        device->RestoreState(r);
+}
+
+void Pxa27xPowerI2c::PostRestore() {
+    if (auto* device = emu_.TryGet<Pxa27xPowerI2cDevice>()) device->PostRestore();
+    UpdateIrq();
+}
 
 }

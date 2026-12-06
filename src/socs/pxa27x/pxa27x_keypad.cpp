@@ -80,6 +80,11 @@ uint32_t Pxa27xKeypad::SenseRowsLocked() const {
     return matrix_.Pressed(ms) & 0xFFu;
 }
 
+uint32_t Pxa27xKeypad::PressedRows(uint32_t columns) const {
+    std::lock_guard<std::mutex> lock(state_mtx_);
+    return matrix_.Pressed(columns & kAllMatrixColumns);
+}
+
 void Pxa27xKeypad::RunAutomaticScanLocked() {
     uint32_t pressed = 0;
     for (uint32_t col = 0; col < 8u; ++col) {

@@ -1,0 +1,20 @@
+{
+  "name": "ASUS P525",
+  "board_family_ids": ["asus_galaxy"],
+  "panels": [
+    {
+      "side": "bottom",
+      "align": "center",
+      "width": 1.0,
+      "height": 0.48,
+      "content": {
+        "row": [
+          { "column": ["soft_left", "dial", "home", { "button": { "keys": ["VK_F7"], "icon": "apps" } }] },
+          "pocketpostpet_navigation",
+          { "column": ["soft_right", "hang", { "button": { "keys": ["VK_F6"], "icon": "check" } }, "jornada_backspace"] }
+        ]
+      }
+    },
+    { "side": "bottom", "align": "center", "width": 1.0, "height": 0.55, "content": "device_emulator_keypad" }
+  ]
+}

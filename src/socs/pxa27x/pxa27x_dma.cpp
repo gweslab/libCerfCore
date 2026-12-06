@@ -302,6 +302,9 @@ private:
             DrcmrWrittenLocked(DrcmrIndex(off));
             return;
         }
+        // Table 5-22 marks these request-map addresses reserved. The P525 DMA
+        // driver clears both map ranges with word writes, including the gaps.
+        if (value == 0u && (off == kDrcmr23 || (off >= kDrcmrHiEnd && off < kDrcmr74))) return;
         switch (off) {
         case kDalgn: dalgn_ = value; return;
         case kDpcsr: dpcsr_ = value & kDpcsrRw; return;

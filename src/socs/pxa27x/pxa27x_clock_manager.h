@@ -52,7 +52,10 @@ private:
     /* Intel PXA27x Developer's Manual 280000-001 Table 3-33 (page 3-98): CKEN[16]
        "LCD Controller Clock Enable". */
     static constexpr uint32_t kCkenLcd    = 1u << 16;
-    static constexpr uint32_t kCccrPllOff = 0xC0000000u;
+    static constexpr uint32_t kCccrCpdis  = 1u << 31;
+    static constexpr uint32_t kCccrPpdis  = 1u << 30;
+    static constexpr uint32_t kCccrLcd26  = 1u << 27;
+    static constexpr uint32_t kCccrEarly  = 1u << 26;
     static constexpr uint32_t kClkcfgT    = 0x1u;
     static constexpr uint32_t kClkcfgF    = 0x2u;
     static constexpr uint32_t kClkcfgHt   = 0x4u;

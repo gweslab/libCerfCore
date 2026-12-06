@@ -23,7 +23,8 @@ constexpr uint32_t kCcsrFromCccr = 0xC000039Fu;
 
 /* Table 3-35 (page 3-101): "29 R CPLCK ... 1 = Core PLL is locked and ready
    to use", "28 R PPLCK ... Peripheral PLL Lock". */
-constexpr uint32_t kCcsrLocked = 0x30000000u;
+constexpr uint32_t kCcsrCoreLocked       = 1u << 29;
+constexpr uint32_t kCcsrPeripheralLocked = 1u << 28;
 
 constexpr uint64_t kOscHz = 13000000u;
 
@@ -94,6 +95,9 @@ void Pxa27xClockManager::SetOscillatorStable() {
 /* §3.5.7.5: "Half-turbo mode can only be invoked when the CCSR reflects 2*N
    values of 6 or 8." */
 bool Pxa27xClockManager::Supported(uint32_t cccr, uint32_t clkcfg) const {
+    if ((cccr & kCccrPpdis) != 0u) return false;
+    // Table 3-7 leaves the multiplier and turbo fields unused in 13M mode.
+    if ((cccr & kCccrCpdis) != 0u) return true;
     const bool half  = (clkcfg & kClkcfgHt) != 0u;
     const bool turbo = (clkcfg & kClkcfgT) != 0u;
     for (const CorePoint& p : kCorePoints) {
@@ -107,6 +111,7 @@ bool Pxa27xClockManager::Supported(uint32_t cccr, uint32_t clkcfg) const {
    "CLKCFG[HT] set - the CPU operates at the turbo-mode frequency divided by
    two"; Table 3-7: run = 13 MHz x L, turbo = run x 2N / 2. */
 uint64_t Pxa27xClockManager::CoreHz(uint32_t cccr, uint32_t clkcfg) const {
+    if ((cccr & kCccrCpdis) != 0u) return kOscHz;
     const uint64_t run = kOscHz * LField(cccr);
     if ((clkcfg & kClkcfgHt) != 0u) return run * N2Field(cccr) / 4u;
     if ((clkcfg & kClkcfgT) != 0u)  return run * N2Field(cccr) / 2u;
@@ -118,6 +123,10 @@ void Pxa27xClockManager::LoadPll(const char* when) {
         emu_.Get<Fatal>().Die("Pxa27xClockManager: %s loads CCCR 0x%08X, not a Table 3-7 core "
                               "PLL setting", when, cccr_);
     }
+    /* §3.5.7.7: the early-enable request clears on a frequency change that
+       exits 13M mode. The bypass mode itself changes only when CCCR is loaded. */
+    if ((loaded_cccr_ & kCccrCpdis) != 0u && (cccr_ & kCccrCpdis) == 0u)
+        cccr_ &= ~kCccrEarly;
     loaded_cccr_ = cccr_;
     LOG(SocClkpwr, "Pxa27xClockManager: %s loads CCCR 0x%08X\n", when, loaded_cccr_);
 }
@@ -149,6 +158,9 @@ void Pxa27xClockManager::WriteClkcfg(uint32_t value) {
    frequency * L / K, where K = 1 (L = 2-7), K = 2 (L = 8-16), or K = 4
    (L = 17-31)"; "a frequency change is required to enact any changes". */
 uint64_t Pxa27xClockManager::LcdClockHz() const {
+    // Table 3-31: in 13M mode LCD_26 selects 13 or 26 MHz.
+    if ((loaded_cccr_ & kCccrCpdis) != 0u)
+        return (loaded_cccr_ & kCccrLcd26) != 0u ? 2 * kOscHz : kOscHz;
     const uint32_t l = LField(loaded_cccr_);
     const uint32_t k = l <= 7u ? 1u : (l <= 16u ? 2u : 4u);
     return kOscHz * l / k;
@@ -193,19 +205,25 @@ uint32_t Pxa27xClockManager::ReadWord(uint32_t addr) {
         case 0x00: return cccr_;
         case 0x04: return cken_;
         case 0x08: return oscc_;
-        case 0x0C: return (loaded_cccr_ & kCcsrFromCccr) | kCcsrLocked;
+        case 0x0C: {
+            uint32_t status = (loaded_cccr_ & kCcsrFromCccr) | kCcsrPeripheralLocked;
+            // An early enable locks the PLL before the frequency change selects it.
+            if ((loaded_cccr_ & kCccrCpdis) == 0u || (cccr_ & kCccrEarly) != 0u)
+                status |= kCcsrCoreLocked;
+            return status;
+        }
     }
     HaltUnsupportedAccess("ReadWord", addr, 0);
 }
 
 void Pxa27xClockManager::WriteWord(uint32_t addr, uint32_t value) {
     switch (addr - MmioBase()) {
-        /* Table 3-31: CPDIS 31, PPDIS 30 turn a PLL off; §3.5.5: "CCCR[CPDIS]
-           = 0 and CCCR[PPDIS] = 1" is not supported. */
+        /* §3.5.7.7: CPDIS selects 13M mode at the next frequency change.
+           Table 3-6 changes the peripheral clock tree when PPDIS is set. */
         case 0x00:
-            if ((value & kCccrPllOff) != 0u) {
-                emu_.Get<Fatal>().Die("Pxa27xClockManager: CCCR write 0x%08X disables a PLL; "
-                                      "the 13-MHz modes are not modelled", value);
+            if ((value & kCccrPpdis) != 0u) {
+                emu_.Get<Fatal>().Die("Pxa27xClockManager: CCCR write 0x%08X disables the peripheral PLL",
+                                      value);
             }
             cccr_ = value & kCccrMask;
             return;
@@ -238,7 +256,7 @@ void Pxa27xClockManager::SaveState(StateWriter& w) {
 void Pxa27xClockManager::RestoreState(StateReader& r) {
     r.Read("cccr", cccr_); r.Read("cken", cken_); r.Read("oscc", oscc_);
     r.Read("loaded_cccr", loaded_cccr_); r.Read("clkcfg", clkcfg_);
-    if ((cccr_ & ~kCccrMask) != 0u || (cccr_ & kCccrPllOff) != 0u || (cken_ & ~kCkenMask) != 0u ||
+    if ((cccr_ & ~kCccrMask) != 0u || (cccr_ & kCccrPpdis) != 0u || (cken_ & ~kCkenMask) != 0u ||
         (oscc_ & ~(kOsccMask | kOsccOon | kOsccOok)) != 0u) {
         r.Reject("Pxa27xClockManager: restored CCCR 0x%08X, CKEN 0x%08X or OSCC 0x%08X holds a "
                  "value the register write halts on or clears", cccr_, cken_, oscc_);

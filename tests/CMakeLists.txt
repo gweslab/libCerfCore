@@ -11,3 +11,6 @@ endfunction()
 
 cerfcore_test(utf16_test)
 cerfcore_test(serial_link_spec_test)
+cerfcore_test(asus_galaxy_image_test)
+cerfcore_test(doc_g4_nand_read_test)
+cerfcore_test(pxa27x_wristwatch_alarm_test)

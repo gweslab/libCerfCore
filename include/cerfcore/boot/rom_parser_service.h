@@ -106,7 +106,9 @@ struct ParsedRom {
     std::string                  filename;       /* e.g. "NK.bin"      */
     std::string                  path;           /* absolute on disk   */
     std::vector<uint8_t>         raw;            /* file bytes         */
-    std::vector<uint8_t>         flat_storage;   /* B000FF assembly    */
+    std::vector<uint8_t>         asus_galaxy_ipl;
+    std::vector<uint8_t>         container_storage;
+    std::vector<uint8_t>         flat_storage;
     std::vector<B000FFSection>   b000ff_sections;/* B000FF placement directives */
     std::span<const uint8_t>     flat;           /* span over storage  */
     uint32_t                     flat_base_va = 0;
@@ -119,8 +121,14 @@ struct ParsedRom {
     bool                         has_imgfs        = false;
     bool                         imgfs_is_ftl     = false;
     uint32_t                     imgfs_file_off   = 0;
+    size_t                       imgfs_partition_end = 0;
     std::vector<ParsedXipRegion> xips;
     std::vector<ParsedImgfsModule> imgfs_modules;
+
+    std::span<const uint8_t> ImgfsBackingBytes() const {
+        if (container_storage.empty()) return raw;
+        return std::span<const uint8_t>(container_storage).first(imgfs_partition_end);
+    }
 
     const ParsedROMHDR* XipHeaderContaining(uint32_t va) const {
         for (const auto& xip : xips) {

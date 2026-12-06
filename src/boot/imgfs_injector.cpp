@@ -84,10 +84,11 @@ void ImgfsInjector::OnReady() {
     }
     flash_anchored_ = true;
 
-    const size_t imgfs_size = rom.raw.size() - rom.imgfs_file_off;
+    const auto storage = rom.ImgfsBackingBytes();
+    const size_t imgfs_size = storage.size() - rom.imgfs_file_off;
     const size_t num_blocks = imgfs_size / kImgfsEraseBlock;
     uint32_t max_ls = 0;
-    cerf::ce_imgfs_walker::ForEachFtlMapEntry(rom.raw, rom.imgfs_file_off, num_blocks,
+    cerf::ce_imgfs_walker::ForEachFtlMapEntry(storage, rom.imgfs_file_off, num_blocks,
         [&](size_t blk, uint32_t e, uint32_t ls, uint32_t) {
             if (ls == cerf::ce_imgfs_walker::kFtlErasedSector) {
                 free_ftl_slots_.push_back(
@@ -123,14 +124,14 @@ bool ImgfsInjector::ReplaceVictim(const char* victim_name,
     auto& mem = emu_.Get<EmulatedMemory>();
 
     auto tr = cerf::ce_imgfs_walker::Translator::Detect(
-        rom.raw, rom.imgfs_file_off);
+        rom.ImgfsBackingBytes(), rom.imgfs_file_off);
 
     /* MUST offset by base_sector - kernel resolves sector = LA/0x1000 + base_sector;
        omitting it walks to an unmapped sector and read returns empty. */
     const uint32_t base_sector = tr.BaseSector();
 
     const std::vector<uint8_t> orig_hdr = cerf::ce_imgfs_walker::ReadIndexData(
-        rom.raw, tr, victim->mod_indexptr, victim->mod_indexsize,
+        rom.ImgfsBackingBytes(), tr, victim->mod_indexptr, victim->mod_indexsize,
         victim->file_size);
     auto rc = emu_.Get<ImgfsVictimRecomposer>().Recompose(
         orig_hdr, victim->sections.size(), source_path);

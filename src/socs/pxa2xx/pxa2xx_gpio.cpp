@@ -53,15 +53,12 @@ void Pxa2xxGpio::ApplyEdgesLocked(const uint32_t* before) {
        when a falling edge is detected on the GPIO pin." */
     for (uint32_t b = 0; b < BankCount(); ++b) {
         const uint32_t now  = PinLevelLocked(b);
-        const uint32_t rose = now & ~before[b] & grer_[b];
-        const uint32_t fell = ~now & before[b] & gfer_[b];
-        gedr_[b] |= (rose | fell);
-    }
-    if (wake_sink_ != nullptr) {
-        const uint32_t now  = PinLevelLocked(0);
-        const uint32_t rose = now & ~before[0] & ~gpdr_[0];
-        const uint32_t fell = ~now & before[0] & ~gpdr_[0];
-        if ((rose | fell) != 0u) wake_sink_->OnInputEdges(rose, fell);
+        const uint32_t rose = now & ~before[b];
+        const uint32_t fell = ~now & before[b];
+        gedr_[b] |= (rose & grer_[b]) | (fell & gfer_[b]);
+        const uint32_t input = ~gpdr_[b];
+        if (wake_sink_ && ((rose | fell) & input))
+            wake_sink_->OnInputEdges(b, rose & input, fell & input);
     }
     UpdateIntcLocked();
 }
@@ -228,7 +225,8 @@ Pxa2xxGpio::PinConfig Pxa2xxGpio::Pin(uint32_t gpio) const {
     std::lock_guard<std::mutex> g(mtx_);
     const bool     output   = (gpdr_[gpio / 32u] & (1u << (gpio % 32u))) != 0u;
     const uint32_t function = (gafr_[gpio / 16u] >> ((gpio % 16u) * 2u)) & 3u;
-    return {output, function};
+    const bool high = (PinLevelLocked(gpio / 32u) & (1u << (gpio % 32u))) != 0u;
+    return {output, function, high};
 }
 
 void Pxa2xxGpio::RegisterPinConfigListener(std::function<void()> fn) {

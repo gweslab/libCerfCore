@@ -166,7 +166,8 @@ struct ImgfsModule {
 std::vector<ImgfsModule> CollectModules(std::span<const uint8_t> raw,
                                          const Translator&        tr,
                                          uint32_t                 first_dir_block,
-                                         uint32_t                 dir_block_sectors);
+                                         uint32_t                 dir_block_sectors,
+                                         uint32_t                 dir_sector_bytes = kImgfsPageSize);
 
 std::vector<ImgfsModule> CollectModules(const std::vector<LoadedDirent>& dirents,
                                          const VolumeRead&                read);

@@ -24,7 +24,7 @@ public:
 class Pxa2xxGpioWakeSink {
 public:
     virtual ~Pxa2xxGpioWakeSink() = default;
-    virtual void OnInputEdges(uint32_t rose, uint32_t fell) = 0;
+    virtual void OnInputEdges(uint32_t bank, uint32_t rose, uint32_t fell) = 0;
 };
 
 class Pxa2xxGpio : public Peripheral {
@@ -59,6 +59,7 @@ public:
     struct PinConfig {
         bool     output;
         uint32_t function;
+        bool     high;
     };
     PinConfig Pin(uint32_t gpio) const;
     void      RegisterPinConfigListener(std::function<void()> fn);

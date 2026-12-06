@@ -2,6 +2,7 @@
 
 #include <cerfcore/boot/rom_parser_service.h>
 
+#include "asus_galaxy_image.h"
 #include "ce1_rom_parse.h"
 #include "ce_imgfs_walker.h"
 #include "rom_image_parse.h"
@@ -92,7 +93,24 @@ bool RomParserService::ParseOne(ParsedRom& rom) {
     rom.is_b000ff = rom.raw.size() >= 7
                  && std::memcmp(rom.raw.data(), kB000FFSignature, 7) == 0;
 
-    if (rom.is_b000ff) {
+    if (cerf::rom_image_parse::IsAsusGalaxyCap(rom.raw)) {
+        cerf::rom_image_parse::AsusGalaxyImage image;
+        std::string error;
+        if (!cerf::rom_image_parse::DecodeAsusGalaxyCap(rom.raw, image, error)) {
+            LOG(Caution, "RomParser %s: %s\n", rom.filename.c_str(), error.c_str());
+            return false;
+        }
+        rom.asus_galaxy_ipl = std::move(image.ipl);
+        rom.container_storage = std::move(image.storage);
+        rom.flat_storage = std::move(image.xip);
+        rom.flat = std::span<const uint8_t>(rom.flat_storage);
+        rom.imgfs_file_off = uint32_t(image.imgfs_offset);
+        rom.imgfs_partition_end = image.imgfs_end;
+        LOG(Boot, "RomParser %s: ASUS Galaxy CAP IPL=%zu XIP=%zu storage=%zu IMGFS=0x%X\n",
+            rom.filename.c_str(), rom.asus_galaxy_ipl.size(), rom.flat.size(),
+            rom.container_storage.size(),
+            rom.imgfs_file_off);
+    } else if (rom.is_b000ff) {
         if (!AssembleB000FFFlat(rom.raw, rom.flat_storage,
                                 rom.flat_base_va, rom.entry_va,
                                 rom.b000ff_sections)) {
@@ -251,7 +269,11 @@ bool RomParserService::ParseOne(ParsedRom& rom) {
     if (!rom.is_b000ff && !rom.is_nosaj && !rom.is_arnold && !rom.is_nbf
         && !rom.is_ce1) {
         ImgfsSuperblock sb;
-        if (FindImgfsBase(rom.raw, sb)) {
+        const auto storage = rom.ImgfsBackingBytes();
+        const bool found = !rom.asus_galaxy_ipl.empty()
+            ? cerf::rom_image_parse::ReadImgfsSuperblock(storage, rom.imgfs_file_off, sb)
+            : FindImgfsBase(storage, sb);
+        if (found) {
             const size_t off = sb.off;
             rom.has_imgfs      = true;
             rom.imgfs_file_off = uint32_t(off);
@@ -261,10 +283,13 @@ bool RomParserService::ParseOne(ParsedRom& rom) {
                 rom.filename.c_str(), off, double(off) / 1024.0 / 1024.0,
                 sb.first_dir_block, sb.dir_block_sectors);
 
-            auto tr = cerf::ce_imgfs_walker::Translator::Detect(rom.raw, off);
+            auto tr = cerf::ce_imgfs_walker::Translator::Detect(storage, off);
             rom.imgfs_is_ftl = tr.IsFtl();
+            // Galaxy's direct-addressed volume has 512-byte directory sectors.
+            const uint32_t dir_sector_bytes = rom.asus_galaxy_ipl.empty()
+                ? cerf::ce_imgfs_walker::kImgfsPageSize : cerf::rom_image_parse::kAsusGalaxySectorBytes;
             auto mods = cerf::ce_imgfs_walker::CollectModules(
-                rom.raw, tr, sb.first_dir_block, sb.dir_block_sectors);
+                storage, tr, sb.first_dir_block, sb.dir_block_sectors, dir_sector_bytes);
             rom.imgfs_modules.reserve(mods.size());
             for (auto& m : mods) {
                 ParsedImgfsModule out;

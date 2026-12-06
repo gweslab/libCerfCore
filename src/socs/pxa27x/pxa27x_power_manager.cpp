@@ -5,10 +5,13 @@
 #include <cerfcore/boards/board_context.h>
 #include "pxa270_id.h"
 #include "pxa27x_gpio.h"
+#include "pxa27x_keypad.h"
 #include "pxa27x_power_i2c.h"
 #include <cerfcore/core/log.h>
 #include "../../peripherals/peripheral_dispatcher.h"
 #include <cerfcore/state/state_stream.h>
+
+#include <iterator>
 
 namespace cerfcore {
 
@@ -62,11 +65,47 @@ constexpr uint32_t kPslrReset  = 0xCC000000u;
 constexpr uint32_t kPwerRtc   = 1u << 31;
 constexpr uint32_t kWakeGpios = 0x0000FE1Bu;
 constexpr uint32_t kWakeReset = 0x00000003u;
+constexpr uint32_t kWakeGpio35 = 1u << 24;
+constexpr uint32_t kMux2Shift = 16;
+constexpr uint32_t kMux3Shift = 19;
+constexpr uint32_t kMux2Mask = 7u << kMux2Shift;
+constexpr uint32_t kMux3Mask = 3u << kMux3Shift;
+constexpr uint32_t kSupportedPwer = kPwerRtc | kWakeGpios | kWakeGpio35 | kMux2Mask | kMux3Mask;
+constexpr uint32_t kGpioWakeStatus = kWakeGpios | kWakeGpio35 | (1u << 17) | (1u << 20);
+constexpr uint8_t kMux2Pins[] = {0, 0, 38, 53, 40, 36, 0, 0};
+constexpr uint8_t kMux3Pins[] = {0, 31, 113, 0};
+
+struct KeypadWakePin {
+    uint8_t gpio;
+    uint8_t matrix_function;
+    uint8_t row;
+    uint8_t direct_function = 0;
+};
+
+constexpr KeypadWakePin kKeypadWakePins[] = {
+    {13, 3, 7, 2}, {16, 1, 5}, {17, 1, 6}, {34, 2, 3}, {36, 3, 7},
+    {37, 3, 3}, {38, 2, 4}, {39, 1, 4}, {90, 1, 5}, {91, 1, 6},
+    {93, 0, 0, 1}, {94, 0, 0, 1}, {95, 3, 6, 1}, {96, 0, 0, 1}, {97, 3, 3, 1},
+    {98, 3, 4, 1}, {99, 3, 5, 1}, {100, 1, 0}, {101, 1, 1}, {102, 1, 2},
+};
+
+constexpr struct {
+    uint8_t gpio;
+    uint8_t function;
+    uint8_t column;
+} kKeypadColumns[] = {
+    {103, 2, 0}, {104, 2, 1}, {105, 2, 2}, {106, 2, 3}, {107, 2, 4}, {108, 2, 5},
+    {35, 2, 6}, {40, 1, 6}, {96, 3, 6}, {22, 1, 7}, {41, 1, 7},
+};
 
 constexpr uint32_t kRcsrHwr = 1u << 0;
 constexpr uint32_t kRcsrWdr = 1u << 1;
 constexpr uint32_t kRcsrSmr = 1u << 2;
 constexpr uint32_t kRcsrGpr = 1u << 3;
+
+bool PinChanged(uint32_t pin, uint32_t bank, uint32_t edges) {
+    return pin != 0u && pin / 32u == bank && (edges & (1u << (pin % 32u))) != 0u;
+}
 
 }  // namespace
 
@@ -85,7 +124,8 @@ void Pxa27xPowerManager::OnReady() {
     sleep.RegisterWaker(this);
     sleep.RegisterSleepEntryListener([this] { OnSleepEntry(); });
     sleep.RegisterParkWakeSource([this] {
-        return wake_edges_.load(std::memory_order_acquire) != 0u;
+        const bool keypad = PollKeypadWake();
+        return wake_edges_.load(std::memory_order_acquire) != 0u || keypad;
     });
     emu_.Get<Pxa27xGpio>().SetWakeSink(this);
 }
@@ -119,14 +159,46 @@ void Pxa27xPowerManager::ReportOnlyWarmReset() {
 /* §3.8.1.4: "For a GPIO to serve as a wake-up source ... It must be programmed
    as an input ... Either or both of the corresponding bits in PRER and PFER
    must be set." */
-void Pxa27xPowerManager::OnInputEdges(uint32_t rose, uint32_t fell) {
+void Pxa27xPowerManager::OnInputEdges(uint32_t bank, uint32_t rose, uint32_t fell) {
     if (!asleep_.load(std::memory_order_acquire)) return;
-    const uint32_t hits = ((rose & prer_.load(std::memory_order_acquire)) |
-                           (fell & pfer_.load(std::memory_order_acquire))) &
-                          pwer_.load(std::memory_order_acquire) & kWakeGpios;
+    const uint32_t pwer = pwer_.load(std::memory_order_acquire);
+    const uint32_t rising = prer_.load(std::memory_order_acquire) & pwer;
+    const uint32_t falling = pfer_.load(std::memory_order_acquire) & pwer;
+    uint32_t hits = 0u;
+    if (bank == 0u) hits = ((rose & rising) | (fell & falling)) & kWakeGpios;
+    if (((rising & kWakeGpio35) && PinChanged(35u, bank, rose)) ||
+        ((falling & kWakeGpio35) && PinChanged(35u, bank, fell)))
+        hits |= kWakeGpio35;
+    if (PinChanged(kMux2Pins[(pwer & kMux2Mask) >> kMux2Shift], bank, rose | fell)) hits |= 1u << 17;
+    if (PinChanged(kMux3Pins[(pwer & kMux3Mask) >> kMux3Shift], bank, rose | fell)) hits |= 1u << 20;
     if (hits == 0u) return;
     pedr_.fetch_or(hits, std::memory_order_acq_rel);
     wake_edges_.fetch_or(hits, std::memory_order_acq_rel);
+}
+
+bool Pxa27xPowerManager::PollKeypadWake() {
+    if (pkwr_ == 0u || !asleep_.load(std::memory_order_acquire)) return false;
+    const auto& gpio = emu_.Get<Pxa27xGpio>();
+    uint32_t columns = 0u;
+    for (const auto& column : kKeypadColumns) {
+        const auto pin = gpio.Pin(column.gpio);
+        if (pin.output && pin.function == column.function && pin.high)
+            columns |= 1u << column.column;
+    }
+    const uint32_t rows = emu_.Get<Pxa27xKeypad>().PressedRows(columns);
+    uint32_t hits = 0u;
+    for (uint32_t i = 0; i < std::size(kKeypadWakePins); ++i) {
+        const uint32_t bit = 1u << i;
+        if ((pkwr_ & bit) == 0u) continue;
+        const auto& wire = kKeypadWakePins[i];
+        const auto pin = gpio.Pin(wire.gpio);
+        if (pin.output || pin.function == 0u) continue;
+        if (pin.function == wire.matrix_function && (pin.high || (rows & (1u << wire.row))))
+            hits |= bit;
+        if (pin.function == wire.direct_function && pin.high) hits |= bit;
+    }
+    pksr_ |= hits;
+    return hits != 0u;
 }
 
 bool Pxa27xPowerManager::RtcWakeEnabled() const {
@@ -191,10 +263,8 @@ void Pxa27xPowerManager::RunVoltageChangeSequence() {
 
 void Pxa27xPowerManager::OnSleepEntry() {
     const uint32_t pwer = pwer_.load(std::memory_order_acquire);
-    if ((pwer & ~(kWakeGpios | kPwerRtc)) != 0u || pkwr_ != 0u) {
-        emu_.Get<Fatal>().Die("Pxa27xPowerManager: sleep entered with PWER 0x%08X PKWR 0x%08X; "
-                              "only the GPIO<15:9,4,3,1:0> edge and RTC wake sources are modelled",
-                              pwer, pkwr_);
+    if ((pwer & ~kSupportedPwer) != 0u) {
+        emu_.Get<Fatal>().Die("Pxa27xPowerManager: sleep entered with unsupported PWER 0x%08X", pwer);
     }
     emu_.Get<Pxa27xGpio>().LoadSleepOutputs(pgsr_, 4u);
     pssr_ |= kPssrSss | kPssrRdh | kPssrOtgph;
@@ -318,7 +388,7 @@ void Pxa27xPowerManager::WriteWord(uint32_t addr, uint32_t value) {
     case kPSTR: pstr_ = value; return;
     case kPVCR: pvcr_ = value & kPvcrWritable; return;
     case kPUCR: pucr_ = value; return;
-    case kPKWR: pkwr_ = value; return;
+    case kPKWR: pkwr_ = value & kPksrW1C; return;
     case kPMCR:
         pmcr_ = (pmcr_ & kPmcrStatus & ~value) | (value & ~kPmcrStatus);
         return;
@@ -355,17 +425,18 @@ void Pxa27xPowerManager::RestoreState(StateReader& r) {
     r.Read("rcsr", rcsr);
     r.Read("pslr", pslr_); r.Read("pstr", pstr_); r.Read("pvcr", pvcr_);
     r.Read("pucr", pucr_); r.Read("pkwr", pkwr_); r.Read("pksr", pksr_);
+    pkwr_ &= kPksrW1C;
     for (uint32_t& v : pgsr_) r.Read("pgsr", v);
     for (uint32_t& v : pcmd_) r.Read("pcmd", v);
     r.Read("wake_edges", edges);
     r.Read("asleep", asleep);
-    if ((edges & ~kWakeGpios) != 0u || asleep > 1u) {
+    if ((edges & ~kGpioWakeStatus) != 0u || asleep > 1u) {
         r.Reject("Pxa27xPowerManager: wake edge latch 0x%08X or sleep flag %u out of range",
                  edges, asleep);
     }
     if ((rcsr & ~(kRcsrHwr | kRcsrWdr | kRcsrSmr | kRcsrGpr)) != 0u ||
         (pssr_ & ~(kPssrSss | kPssrPh | kPssrRdh | kPssrOtgph)) != 0u ||
-        (pedr & ~(kWakeGpios | kPwerRtc)) != 0u || pksr_ != 0u) {
+        (pedr & ~(kGpioWakeStatus | kPwerRtc)) != 0u || (pksr_ & ~kPksrW1C) != 0u) {
         r.Reject("Pxa27xPowerManager: restored RCSR 0x%08X, PSSR 0x%08X, PEDR 0x%08X or PKSR "
                  "0x%08X holds a bit no reset, sleep or wake sets", rcsr, pssr_, pedr, pksr_);
     }

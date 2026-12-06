@@ -110,6 +110,8 @@ protected:
     virtual bool ControlOutputsDriven();
     virtual bool SerialOutputOnLine();
     void         LoadModemInputs(bool cts, bool dsr, bool ri, bool dcd);
+    size_t       RxOccupancy() const;
+    bool         PackedFifoAccess(uint8_t bus_select) const;
 
 private:
     SerialControlLines ControlLines();

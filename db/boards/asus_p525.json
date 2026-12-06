@@ -1,0 +1,9 @@
+{
+  "name": "ASUS P525",
+  "short_name": "P525",
+  "board_family_id": "asus_galaxy",
+  "support_level": "bootable_full",
+  "notes": [
+    "The GSM modem initializes in no-SIM mode. Cellular calls, SMS, and mobile data are unavailable."
+  ]
+}

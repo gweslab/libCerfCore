@@ -6,6 +6,9 @@
 
 namespace cerfcore {
 
+void PutMmcRegisterBits(uint32_t out[4], uint32_t start, uint32_t width, uint32_t value);
+void SealMmcRegister(uint32_t out[4]);
+
 struct EmmcCsdFields {
     uint8_t  csd_structure;
     uint8_t  spec_vers;

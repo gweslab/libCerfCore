@@ -182,7 +182,8 @@ void RomPlacer::OnReady() {
                     rom.filename.c_str(), file_len,
                     image_va, uint32_t(image_va + file_len),
                     image_pa, uint32_t(image_pa + file_len));
-            } else if (rom.has_imgfs) {
+            } else if (rom.has_imgfs && rom.container_storage.empty()) {
+                // This layout expects IMGFS to share the mapped XIP backing.
                 LOG(Caution,
                     "RomPlacer %s: IMGFS present but no XIP region maps "
                     "to a Flash backed region - IMGFS bytes will not be "
