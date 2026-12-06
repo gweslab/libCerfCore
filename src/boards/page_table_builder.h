@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace cerfcore {
@@ -20,6 +21,16 @@ struct DramRegion {
     uint32_t pa_base;
     uint32_t size;
 };
+
+template <class Regions>
+constexpr std::optional<uint32_t> FindMappedPhysicalAddress(Regions&& regions, uint32_t va) {
+    for (const auto& region : regions) {
+        if (va >= region.va_base && va - region.va_base < region.size) {
+            return region.pa_base + (va - region.va_base);
+        }
+    }
+    return std::nullopt;
+}
 
 struct BackedRegion {
     uint32_t va_base;

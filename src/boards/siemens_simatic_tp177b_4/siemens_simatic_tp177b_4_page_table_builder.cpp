@@ -73,11 +73,7 @@ public:
     uint32_t InitStackTopPa() const override { return kInitStackTopPa; }
 
     uint32_t VaToPa(uint32_t va) const override {
-        for (const auto& e : kOat) {
-            if (va >= e.va_base && va < e.va_base + e.size) {
-                return e.pa_base + (va - e.va_base);
-            }
-        }
+        if (auto pa = FindMappedPhysicalAddress(kOat, va)) return *pa;
         emu_.Get<Fatal>().Die("SiemensSimaticTp177b4PageTableBuilder::VaToPa: VA 0x%08X outside "
                               "every P177 OAT band", va);
     }

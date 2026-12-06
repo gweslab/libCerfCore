@@ -9,6 +9,7 @@
 #include <cerfcore/cpu/emulated_memory.h>
 
 #include <cstdint>
+#include <ranges>
 #include <vector>
 
 namespace cerfcore {
@@ -139,17 +140,11 @@ void SamsungSmdk2410PageTableBuilder::OnReady() {
 }
 
 uint32_t SamsungSmdk2410PageTableBuilder::VaToPa(uint32_t va) const {
-    for (const auto& e : dram_bands_) {
-        if (va >= e.va_base && va < e.va_base + e.size) {
-            return e.pa_base + (va - e.va_base);
-        }
-    }
-    for (const auto& e : kOat) {
-        if (e.kind == OatKind::Dram) continue;  /* served by dram_bands_ */
-        if (va >= e.va_base && va < e.va_base + e.size) {
-            return e.pa_base + (va - e.va_base);
-        }
-    }
+    if (auto pa = FindMappedPhysicalAddress(dram_bands_, va)) return *pa;
+    auto fixed_bands = kOat | std::views::filter([](const OatEntry& entry) {
+        return entry.kind != OatKind::Dram;
+    });
+    if (auto pa = FindMappedPhysicalAddress(fixed_bands, va)) return *pa;
     emu_.Get<Fatal>().Die("SamsungSmdk2410PageTableBuilder::VaToPa: VA 0x%08X is "
                           "outside every OAT band", va);
 }

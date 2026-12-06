@@ -65,11 +65,7 @@ public:
 };
 
 uint32_t FordSyncGen2PageTableBuilder::VaToPa(uint32_t va) const {
-    for (const auto& e : kOat) {
-        if (va >= e.va_base && va < e.va_base + e.size) {
-            return e.pa_base + (va - e.va_base);
-        }
-    }
+    if (auto pa = FindMappedPhysicalAddress(kOat, va)) return *pa;
     emu_.Get<Fatal>().Die("FordSyncGen2PageTableBuilder::VaToPa: VA 0x%08X is outside "
                           "every i.MX51 OAL OAT band (nk.exe 0x801014AC)", va);
 }
