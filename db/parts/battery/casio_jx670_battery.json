@@ -1,6 +1,6 @@
 {
   "unknown_name": true,
-  "supported": false,
+  "supported": true,
   "connections": [
     {
       "board_ids": [

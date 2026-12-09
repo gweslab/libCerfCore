@@ -3,7 +3,6 @@
 #include <cerfcore/core/service.h>
 #include <cerfcore/execution/jit_runner.h>
 #include <cerfcore/host/machine_object_tree.h>
-#include <cerfcore/state/hibernation.h>
 #include "../../boot/sec_flash.h"
 #include "../../peripherals/usb/usb_connector.h"
 #include "../../peripherals/usb/usbip_host.h"
@@ -32,7 +31,6 @@ public:
 
     void OnReady() override {
         emu_.Get<MachineObjectTree>().Add(&connector_);
-        emu_.Get<Hibernation>().RegisterPostRestoreListener([this] { connector_.PostRestore(); });
         const SecFlash* primary = emu_.TryGet<SecFlash>();
         if (primary && primary->IsPresent()) connector_.InsertHost(FordSyncGen2UsbFlasher::kTypeId, primary->Path());
         emu_.Get<JitRunner>().RegisterPreStartHook([this] { connector_.Attach(); });

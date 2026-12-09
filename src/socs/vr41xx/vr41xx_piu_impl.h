@@ -5,6 +5,7 @@
 #include <cerfcore/boards/board_context.h>
 #include <cerfcore/core/cerf_emulator.h>
 #include <cerfcore/core/fatal.h>
+#include <cerfcore/core/log.h>
 #include "../../execution/guest_cycle_clock.h"
 #include "../../peripherals/peripheral_dispatcher.h"
 #include <cerfcore/state/state_stream.h>
@@ -13,6 +14,8 @@
 #include "vr41xx_icu.h"
 #include "vr41xx_piu_converter.h"
 #include "vr41xx_piu_host_pen.h"
+#include "vr41xx_piu_page_status.h"
+#include "vr41xx_piu_parameters.h"
 #include "vr41xx_piu_pen_contact.h"
 #include "vr41xx_piu_sample_schedule.h"
 #include "vr41xx_piu_scan_timing.h"
@@ -100,36 +103,30 @@ public:
         switch (addr - M.base) {
             case kOffCnt:
                 return CntReadValue(M.has_penstp && contact_.Previous(), contact_.Stc(), state_, cnt_cfg_);
-            case kOffInt:  return intreg_;
-            case kOffSivl: return sivl_;
-            case kOffStbl: return stbl_;
-            case kOffCmd:  return cmd_;
-            case kOffAscn: return ascn_;
-            case kOffAmsk: return amsk_;
-            default: HaltUnsupportedAccess("VR41xx PIU ReadHalf", addr, 0);
+            case kOffInt:
+                return static_cast<uint16_t>((intreg_ & ~kOvp) | pages_.Bits() |
+                                             pages_.OlderPageOvp(static_cast<uint16_t>(Converter().NextPage())));
         }
+        if (const std::optional<uint16_t> value = params_.Read(addr - M.base)) return *value;
+        HaltUnsupportedAccess("VR41xx PIU ReadHalf", addr, 0);
     }
 
     void WriteHalf(uint32_t addr, uint16_t value) override {
         std::lock_guard<std::mutex> lk(mtx_);
         AdvanceLocked();
-        switch (addr - M.base) {
-            case kOffCnt: ApplyCntWriteLocked(value); return;
-            case kOffInt: AckIntLocked(value); AdvanceLocked(); return;
-            /* PIUSIVLREG D10:0 SCANINTVAL, PIUSTBLREG D5:0 STABLE, PIUCMDREG D12:0
-               (VR4121 UM 20.3.3/20.3.4/20.3.5, VR4102 UM 19.3.3/19.3.4/19.3.5). */
-            case kOffSivl: sivl_ = value & 0x07FFu; ArmLocked(); return;
-            case kOffStbl: stbl_ = value & 0x003Fu; return;
-            case kOffCmd:  cmd_  = value & 0x1FFFu; return;
-            /* PIUASCNREG D1:0 (VR4121 UM 20.3.6, VR4102 UM 19.3.6); PIUAMSKREG D7:0 (VR4121 UM
-               20.3.7, VR4102 UM 19.3.7). */
-            case kOffAscn:
-                ascn_ = value & 0x0003u;
-                if (StartAdPortScanFromWaitLocked(clock_->Cycles())) ArmLocked();
+        const uint32_t offset = addr - M.base;
+        switch (offset) {
+            case kOffCnt:
+                ApplyCntWriteLocked(value);
                 return;
-            case kOffAmsk: amsk_ = value & 0x00FFu; return;
-            default: HaltUnsupportedAccess("VR41xx PIU WriteHalf", addr, value);
+            case kOffInt:
+                AckIntLocked(value);
+                AdvanceLocked();
+                return;
         }
+        if (!params_.Write(offset, value)) HaltUnsupportedAccess("VR41xx PIU WriteHalf", addr, value);
+        if (offset == kOffSivl) ArmLocked();
+        if (offset == kOffAscn && StartAdPortScanFromWaitLocked(clock_->Cycles())) ArmLocked();
     }
 
     uint32_t ReadWord  (uint32_t addr) override { return ReadWordAsHalves(addr); }
@@ -142,26 +139,30 @@ public:
 
     void SaveState(StateWriter& w) override {
         std::lock_guard<std::mutex> lk(mtx_);
-        w.Write("state", state_); w.Write("cnt_cfg", cnt_cfg_); w.Write("intreg", intreg_);
-        w.Write("sivl", sivl_); w.Write("stbl", stbl_); w.Write("cmd", cmd_);
+        w.Write("state", state_);
+        w.Write("cnt_cfg", cnt_cfg_);
+        w.Write("intreg", intreg_);
+        params_.Save(w);
         contact_.Save(w);
-        w.Write("pos_x", pos_x_); w.Write("pos_y", pos_y_);
-        w.Write("ascn", ascn_);
-        w.Write("amsk", amsk_);
+        w.Write("pos_x", pos_x_);
+        w.Write("pos_y", pos_y_);
         w.Write("adps_return", adps_return_);
+        pages_.Save(w);
         w.Write("next_sample_in", schedule_.TicksToNext());
         scan_.Save(w, clock_->Cycles());
     }
 
     void RestoreState(StateReader& r) override {
         std::lock_guard<std::mutex> lk(mtx_);
-        r.Read("state", state_); r.Read("cnt_cfg", cnt_cfg_); r.Read("intreg", intreg_);
-        r.Read("sivl", sivl_); r.Read("stbl", stbl_); r.Read("cmd", cmd_);
+        r.Read("state", state_);
+        r.Read("cnt_cfg", cnt_cfg_);
+        r.Read("intreg", intreg_);
+        params_.Restore(r);
         contact_.Restore(r, (intreg_ & kPenChgIntr) != 0);
-        r.Read("pos_x", pos_x_); r.Read("pos_y", pos_y_);
-        r.Read("ascn", ascn_);
-        r.Read("amsk", amsk_);
+        r.Read("pos_x", pos_x_);
+        r.Read("pos_y", pos_y_);
         r.Read("adps_return", adps_return_);
+        pages_.Restore(r);
         uint64_t next_in = 0;
         r.Read("next_sample_in", next_in);
         scan_.Restore(r);
@@ -210,8 +211,9 @@ private:
     void AckIntLocked(uint16_t value) {
         const uint16_t clr = value & kIntCauses;
         intreg_ &= ~clr;
-        if (clr & kPage0Intr) Converter().InvalidatePage(0);
-        if (clr & kPage1Intr) Converter().InvalidatePage(1);
+        const uint16_t invalid = pages_.Ack(clr);
+        if (invalid & kPage0Intr) Converter().InvalidatePage(0);
+        if (invalid & kPage1Intr) Converter().InvalidatePage(1);
         if (clr & kPadAdpIntr) Converter().InvalidateAdBuffer();
         if (clr & kPenChgIntr) contact_.PenChgCleared();
         DriveIcuLocked();
@@ -225,15 +227,16 @@ private:
         if (value & kPadRst) ApplyResetLocked();
 
         const uint16_t old = cnt_cfg_;
-        if (CntStrobeProhibited(state_, old, value & kCntStored)) {
-            HaltUnsupportedAccess("VR41xx PIU PIUCNTREG strobe prohibited in this PADSTATE", M.base + kOffCnt, value);
+        if (CntWriteProhibited(state_, old, value & kCntStored)) {
+            HaltUnsupportedAccess("VR41xx PIU PIUCNTREG write prohibited in this PADSTATE", M.base + kOffCnt, value);
         }
         cnt_cfg_ = value & kCntStored;
-        const uint16_t next = StateAfterCntWrite(state_, old, cnt_cfg_, ascn_);
-        if (IntervalScanStopped(state_, old, cnt_cfg_)) cnt_cfg_ = static_cast<uint16_t>(cnt_cfg_ & ~kScanStop);
+        const uint16_t next = StateAfterCntWrite(state_, old, cnt_cfg_, params_.Ascn(), Vr41xxPiuPower::kGated);
+        const bool scan_stopped = IntervalScanStopped(state_, old, cnt_cfg_);
         const bool forced_start = state_ == kStStandby && next == kStPenDataScan;
         const bool entered_wait = state_ != kStWaitPenTouch && next == kStWaitPenTouch;
         state_ = next;
+        if (scan_stopped) EnterStandby(state_, cnt_cfg_);
         if (forced_start) BeginDataScanLocked();
         if (entered_wait) {
             DetectPenLocked();
@@ -272,14 +275,22 @@ private:
             return;
         }
         const uint64_t now_cycle = clock_->Cycles();
-        BeginScanLocked(kScanData, rtcx_.Now(), now_cycle);
         schedule_.StartAtNow(IntervalTicksLocked());
-        SkipLostStartsLocked(now_cycle + scan_.DataScanCycles(stbl_));
+        if (!schedule_.Fits(now_cycle + scan_.DataScanCycles(params_.Stbl()))) {
+            DataLostLocked(static_cast<uint16_t>(Converter().NextPage()));
+            return;
+        }
+        BeginScanLocked(kScanData, rtcx_.Now(), now_cycle);
     }
 
-    void SkipLostStartsLocked(uint64_t busy_end) {
-        if (!schedule_.SkipLost(busy_end, IntervalTicksLocked())) return;
-        intreg_ |= kPadDlostIntr;
+    void DataLostLocked(uint16_t lost_page) {
+        pages_.Lose(lost_page);
+        scan_.Drop();
+        adps_return_ = kStStandby;
+        EnterStandby(state_, cnt_cfg_);
+        LOG(Periph, "[PIU] data lost, %s\n",
+            lost_page == Vr41xxPiuPageStatus::kNoPage ? "both pages hold valid data"
+                                                      : "set not done within its interval");
         DriveIcuLocked();
     }
 
@@ -287,7 +298,7 @@ private:
        "ADPSStart=1"; 19.2: "the state changes to the state in which the ADPSSTART bit was
        active". */
     bool StartAdPortScanFromWaitLocked(uint64_t at_cycle) {
-        if ((ascn_ & kAdpsStart) == 0u || scan_.Kind() != kScanIdle) return false;
+        if ((params_.Ascn() & kAdpsStart) == 0u || scan_.Kind() != kScanIdle) return false;
         if (state_ != kStWaitPenTouch && state_ != kStIntervalNext) return false;
         adps_return_ = state_;
         state_       = kStAdPortScan;
@@ -297,52 +308,49 @@ private:
 
     void BeginScanLocked(uint16_t kind, uint64_t start_tick, uint64_t start_cycle) {
         cmu_->RequireClock(kCmuMskPiu, "PIU scan start");
-        scan_.Begin(kind, stbl_, start_tick, start_cycle);
+        scan_.Begin(kind, params_.Stbl(), start_tick, start_cycle);
     }
 
     void CompleteScanLocked() {
         const uint64_t done = scan_.ReadyAt();
         const uint16_t kind = scan_.Take();
         if (kind == kScanData) {
-            const int page = Converter().ConvertCoordinates(pos_x_, pos_y_, contact_.Down());
-            /* PIUINTREG OVP "1: Valid data older than page 1 buffer data is retained / 0: Valid
-               data older than page 0 buffer data is retained" (VR4121 UM 20.3.2, VR4102 UM
-               19.3.2). */
-            intreg_ |= (page == 0) ? kPage0Intr : kPage1Intr;
-            intreg_ = (intreg_ & ~kOvp) | ((page == 1) ? static_cast<uint32_t>(kOvp) : 0u);
+            if (pages_.Full()) {
+                DataLostLocked(Vr41xxPiuPageStatus::kNoPage);
+                return;
+            }
+            pages_.Present(static_cast<uint16_t>(Converter().ConvertCoordinates(pos_x_, pos_y_, contact_.Down())));
             state_ = kStIntervalNext;
             if (!StopAfterScanLocked()) {
                 DetectPenLocked();
                 if (!contact_.Down() && (cnt_cfg_ & kAtStop)) state_ = kStWaitPenTouch;
             }
-            const uint64_t adps_at = done + scan_.DataScanCycles(stbl_) + scan_.SettleCycles(stbl_);
-            if ((ascn_ & kAdpsStart) && ScanKeptInState(kScanAdPort, state_)) {
+            const uint64_t adps_at = done + scan_.DataScanCycles(params_.Stbl()) + scan_.SettleCycles(params_.Stbl());
+            if ((params_.Ascn() & kAdpsStart) && ScanKeptInState(kScanAdPort, state_)) {
                 BeginScanLocked(kScanAdPort, rtcx_.Now(), adps_at);
             }
         } else if (kind == kScanCmd) {
-            if (Converter().ConvertCommand(cmd_, pos_x_, pos_y_, contact_.Down())) intreg_ |= kPadCmdIntr;
+            if (Converter().ConvertCommand(params_.Cmd(), pos_x_, pos_y_, contact_.Down())) intreg_ |= kPadCmdIntr;
             StopAfterScanLocked();
         } else {
-            if (Converter().ScanAdPorts(ascn_, amsk_)) intreg_ |= kPadAdpIntr;
-            ascn_ &= ~kAdpsStart;
+            if (Converter().ScanAdPorts(params_.Ascn(), params_.Amsk())) intreg_ |= kPadAdpIntr;
+            params_.ClearAdPortScanStart();
             if (state_ == kStAdPortScan) state_ = adps_return_;
             if (StopAfterScanLocked()) {
                 DriveIcuLocked();
                 return;
             }
-            if (state_ == kStIntervalNext) SkipLostStartsLocked(done + scan_.AdPortScanCycles());
+            if (state_ == kStIntervalNext && rtcx_.Running() && !schedule_.Fits(done + scan_.AdPortScanCycles())) {
+                DataLostLocked(static_cast<uint16_t>(Converter().NextPage()));
+                return;
+            }
             DetectPenLocked();
             StartTouchScanLocked();
         }
         DriveIcuLocked();
     }
 
-    bool StopAfterScanLocked() {
-        if (!(cnt_cfg_ & kScanStop)) return false;
-        cnt_cfg_ = static_cast<uint16_t>(cnt_cfg_ & ~kScanStop);
-        state_   = kStStandby;
-        return true;
-    }
+    bool StopAfterScanLocked() { return StopAfterScan(state_, cnt_cfg_); }
 
     void AbandonScanOutsideStateLocked() {
         if (!ScanKeptInState(scan_.Kind(), state_)) scan_.Drop();
@@ -351,13 +359,13 @@ private:
     /* The ICU's PIUINTREG (0x0B000082) carries the PIU's interrupt causes and raises
        SYSINT1REG PIUINTR when unmasked (VR4121 UM 15.1, VR4102 UM 14.1). */
     void DriveIcuLocked() {
-        emu_.Get<Vr41xxIcu>().SetPiuSource(intreg_ & kIntCauses);
+        emu_.Get<Vr41xxIcu>().SetPiuSource((intreg_ | pages_.Bits()) & kIntCauses);
     }
 
     Vr41xxPiuConverter& Converter() { return emu_.Get<Vr41xxPiuConverter>(); }
 
     /* "Interval = SCANINTVAL(10:0) x 30 us" (VR4121 UM 20.3.3, VR4102 UM 19.3.3). */
-    uint64_t IntervalTicksLocked() const { return sivl_ & 0x07FFu; }
+    uint64_t IntervalTicksLocked() const { return params_.Sivl(); }
 
     bool SamplingLocked() const { return state_ == kStPenDataScan || state_ == kStIntervalNext; }
 
@@ -378,15 +386,18 @@ private:
                 continue;
             }
             if (!start) return;
-            if (scan_.Kind() == kScanAdPort) {
-                SkipLostStartsLocked(scan_.ReadyAt() + scan_.AdPortScanCycles());
-                continue;
+            if (scan_.Kind() != kScanIdle) {
+                DataLostLocked(static_cast<uint16_t>(Converter().NextPage()));
+                return;
             }
             state_ = kStPenDataScan;
             const uint64_t start_tick  = schedule_.Take(IntervalTicksLocked());
             const uint64_t start_cycle = rtcx_.CycleOf(start_tick);
+            if (!schedule_.Fits(start_cycle + scan_.DataScanCycles(params_.Stbl()))) {
+                DataLostLocked(static_cast<uint16_t>(Converter().NextPage()));
+                return;
+            }
             BeginScanLocked(kScanData, start_tick, start_cycle);
-            SkipLostStartsLocked(start_cycle + scan_.DataScanCycles(stbl_));
         }
     }
 
@@ -403,7 +414,11 @@ private:
         uint64_t at = scan_.Kind() != kScanIdle ? scan_.ReadyAt() : UINT64_MAX;
         const uint64_t start = schedule_.NextCycle();
         if (IntervalRunningLocked() && start < at) at = start;
-        if (at == UINT64_MAX) clock_->Disarm(event_); else clock_->Arm(event_, at);
+        if (at == UINT64_MAX) {
+            clock_->Disarm(event_);
+            return;
+        }
+        clock_->Arm(event_, at);
     }
 
     void ApplyHostPenLocked() {
@@ -428,13 +443,10 @@ private:
         adps_return_ = kStStandby;
         cnt_cfg_     = 0;
         intreg_    = 0;
-        sivl_      = M.sivl_power_on;
-        stbl_      = kStblPowerOn;
-        cmd_       = kCmdPowerOn;
+        params_.Reset();
         contact_.Reset();
         Converter().Reset();
-        ascn_      = 0;
-        amsk_      = 0;
+        pages_.Reset();
         scan_.Drop();
         DriveIcuLocked();
     }
@@ -445,16 +457,14 @@ private:
     uint16_t adps_return_ = kStStandby;
     uint16_t cnt_cfg_  = 0;
     uint16_t intreg_   = 0;
-    uint16_t sivl_     = M.sivl_power_on;
-    uint16_t stbl_     = kStblPowerOn;
-    uint16_t cmd_      = kCmdPowerOn;
+
+    Vr41xxPiuParameters params_{M.sivl_power_on};
 
     Vr41xxPiuPenContact contact_{M.penstc_latched_by_penchg};
     uint16_t pos_x_    = 0;
     uint16_t pos_y_    = 0;
 
-    uint16_t ascn_ = 0;
-    uint16_t amsk_ = 0;
+    Vr41xxPiuPageStatus pages_;
 
     static constexpr uint16_t kScanIdle   = Vr41xxPiuScanTiming::kIdle;
     static constexpr uint16_t kScanData   = Vr41xxPiuScanTiming::kData;

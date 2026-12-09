@@ -34,6 +34,7 @@ public:
     bool HasCounter()          const { return counter_; }
     bool HasWatch()            const { return watch_; }
     bool HasVr41xxPowerModes() const { return vr41xx_power_modes_; }
+    bool PowerModeSetsIe()     const { return power_mode_sets_ie_; }
     bool HasMips16()           const { return mips16_; }
     bool HasMips16Syscall()    const { return mips16_syscall_; }
     bool HasTx39MultiplyAdd()  const { return tx39_multiply_add_; }
@@ -73,6 +74,7 @@ private:
     bool counter_            = false;
     bool watch_              = false;
     bool vr41xx_power_modes_ = false;
+    bool power_mode_sets_ie_ = false;
     bool mips16_             = false;
     bool mips16_syscall_     = false;
     bool tx39_multiply_add_  = false;

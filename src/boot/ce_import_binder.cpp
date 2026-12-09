@@ -8,7 +8,6 @@
 #include <cerfcore/core/cerf_emulator.h>
 #include <cerfcore/core/fatal.h>
 #include <cerfcore/core/log.h>
-#include <cerfcore/cpu/emulated_memory.h>
 #include "../boards/page_table_builder.h"
 
 #include <cstring>
@@ -105,14 +104,14 @@ CeImportBinder::LocateModuleExports(const char* dll, const E32RomLayout& layout)
         emu_.Get<Fatal>().Die("CeImportBinder: imported DLL '%s' not in ROM TOC", dll);
     }
     auto& pt  = emu_.Get<PageTableBuilder>();
-    auto& mem = emu_.Get<EmulatedMemory>();
+    auto& image = emu_.Get<GuestXipImage>();
     const uint32_t e32_pa = pt.VaToPa(m->ulE32Offset);
 
     GuestExportDir ed;
-    ed.vbase    = mem.ReadWord(e32_pa + layout.off_vbase);
-    ed.exp_rva  = mem.ReadWord(e32_pa + layout.off_unit + 0u);   /* e32_unit[EXP].rva  */
-    ed.exp_size = mem.ReadWord(e32_pa + layout.off_unit + 4u);   /* e32_unit[EXP].size */
-    ed.objcnt   = mem.ReadHalf(e32_pa + layout.off_objcnt);
+    ed.vbase    = image.ReadWord(e32_pa + layout.off_vbase);
+    ed.exp_rva  = image.ReadWord(e32_pa + layout.off_unit + 0u);
+    ed.exp_size = image.ReadWord(e32_pa + layout.off_unit + 4u);
+    ed.objcnt   = image.ReadHalf(e32_pa + layout.off_objcnt);
     ed.o32_pa   = pt.VaToPa(m->ulO32Offset);
     if (ed.exp_rva == 0) {
         emu_.Get<Fatal>().Die("CeImportBinder: '%s' has no export directory", dll);
@@ -122,13 +121,13 @@ CeImportBinder::LocateModuleExports(const char* dll, const E32RomLayout& layout)
 
 uint32_t CeImportBinder::MapRvaToPa(const GuestExportDir& ed, uint32_t rva) {
     auto& pt  = emu_.Get<PageTableBuilder>();
-    auto& mem = emu_.Get<EmulatedMemory>();
+    auto& image = emu_.Get<GuestXipImage>();
     for (uint32_t i = 0; i < ed.objcnt; ++i) {
         const uint32_t o    = ed.o32_pa + i * kO32RomSize;
-        const uint32_t srva = mem.ReadWord(o + kO32OffRva);
-        const uint32_t vsz  = mem.ReadWord(o + kO32OffVsize);
+        const uint32_t srva = image.ReadWord(o + kO32OffRva);
+        const uint32_t vsz  = image.ReadWord(o + kO32OffVsize);
         if (rva >= srva && rva < srva + vsz) {
-            const uint32_t dataptr = mem.ReadWord(o + kO32OffDataptr);
+            const uint32_t dataptr = image.ReadWord(o + kO32OffDataptr);
             return pt.VaToPa(dataptr + (rva - srva));
         }
     }
@@ -137,16 +136,16 @@ uint32_t CeImportBinder::MapRvaToPa(const GuestExportDir& ed, uint32_t rva) {
 
 uint32_t CeImportBinder::ResolveOrdinal(const GuestExportDir& ed, uint32_t ordinal,
                                         const char* dll) {
-    auto& mem = emu_.Get<EmulatedMemory>();
+    auto& image = emu_.Get<GuestXipImage>();
     const uint32_t exp_pa  = MapRvaToPa(ed, ed.exp_rva);
-    const uint32_t base    = mem.ReadWord(exp_pa + kExpOffBase);
-    const uint32_t nfuncs  = mem.ReadWord(exp_pa + kExpOffNumFuncs);
-    const uint32_t af_rva  = mem.ReadWord(exp_pa + kExpOffAddrFuncs);
+    const uint32_t base    = image.ReadWord(exp_pa + kExpOffBase);
+    const uint32_t nfuncs  = image.ReadWord(exp_pa + kExpOffNumFuncs);
+    const uint32_t af_rva  = image.ReadWord(exp_pa + kExpOffAddrFuncs);
     if (ordinal < base || (ordinal - base) >= nfuncs) {
         emu_.Get<Fatal>().Die("CeImportBinder: %s ordinal %u outside export range [%u,%u)",
                               dll, ordinal, base, base + nfuncs);
     }
-    const uint32_t func_rva = mem.ReadWord(MapRvaToPa(ed, af_rva + (ordinal - base) * 4u));
+    const uint32_t func_rva = image.ReadWord(MapRvaToPa(ed, af_rva + (ordinal - base) * 4u));
     if (func_rva == 0) {
         emu_.Get<Fatal>().Die("CeImportBinder: %s ordinal %u not present", dll, ordinal);
     }
@@ -159,17 +158,17 @@ uint32_t CeImportBinder::ResolveOrdinal(const GuestExportDir& ed, uint32_t ordin
 
 uint32_t CeImportBinder::ResolveName(const GuestExportDir& ed, const char* fn,
                                      const char* dll) {
-    auto& mem = emu_.Get<EmulatedMemory>();
+    auto& image = emu_.Get<GuestXipImage>();
     const uint32_t exp_pa    = MapRvaToPa(ed, ed.exp_rva);
-    const uint32_t nnames    = mem.ReadWord(exp_pa + kExpOffNumNames);
-    const uint32_t names_rva = mem.ReadWord(exp_pa + kExpOffAddrNames);
-    const uint32_t ords_rva  = mem.ReadWord(exp_pa + kExpOffAddrOrds);
-    const uint32_t af_rva    = mem.ReadWord(exp_pa + kExpOffAddrFuncs);
+    const uint32_t nnames    = image.ReadWord(exp_pa + kExpOffNumNames);
+    const uint32_t names_rva = image.ReadWord(exp_pa + kExpOffAddrNames);
+    const uint32_t ords_rva  = image.ReadWord(exp_pa + kExpOffAddrOrds);
+    const uint32_t af_rva    = image.ReadWord(exp_pa + kExpOffAddrFuncs);
     for (uint32_t i = 0; i < nnames; ++i) {
-        const uint32_t name_rva = mem.ReadWord(MapRvaToPa(ed, names_rva + i * 4u));
+        const uint32_t name_rva = image.ReadWord(MapRvaToPa(ed, names_rva + i * 4u));
         if (!GuestAsciiEquals(ed, name_rva, fn)) continue;
-        const uint16_t fidx = mem.ReadHalf(MapRvaToPa(ed, ords_rva + i * 2u));
-        const uint32_t func_rva = mem.ReadWord(MapRvaToPa(ed, af_rva + uint32_t(fidx) * 4u));
+        const uint16_t fidx = image.ReadHalf(MapRvaToPa(ed, ords_rva + i * 2u));
+        const uint32_t func_rva = image.ReadWord(MapRvaToPa(ed, af_rva + uint32_t(fidx) * 4u));
         if (func_rva >= ed.exp_rva && func_rva < ed.exp_rva + ed.exp_size) {
             emu_.Get<Fatal>().Die("CeImportBinder: %s!%s is a forwarder (unsupported)", dll, fn);
         }
@@ -180,9 +179,9 @@ uint32_t CeImportBinder::ResolveName(const GuestExportDir& ed, const char* fn,
 
 bool CeImportBinder::GuestAsciiEquals(const GuestExportDir& ed, uint32_t name_rva,
                                       const char* s) {
-    auto& mem = emu_.Get<EmulatedMemory>();
+    auto& image = emu_.Get<GuestXipImage>();
     for (uint32_t i = 0; ; ++i) {
-        const uint8_t g = mem.ReadByte(MapRvaToPa(ed, name_rva + i));
+        const uint8_t g = image.ReadByte(MapRvaToPa(ed, name_rva + i));
         if (g != uint8_t(s[i])) return false;
         if (g == 0) return true;
     }

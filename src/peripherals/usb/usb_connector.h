@@ -28,7 +28,6 @@ public:
 
     void     Attach();
     void     OnShutdown();
-    void     PostRestore();
     void     InsertHost(const std::string& type_id, const std::string& answer);
     UsbCable Cable() const;
     void     AddChangeListener(std::function<void()> fn);
@@ -40,6 +39,7 @@ public:
     std::optional<InsertedItem>  Inserted() const override;
     std::vector<InsertableType> Accepted() const override;
     void                        Eject() override;
+    void                        EjectFrozen();
 
     void SaveObjectState(StateWriter& w) const override;
     void RestoreObjectState(StateReader& r) override;
@@ -58,6 +58,7 @@ private:
     std::shared_ptr<UsbHost> Host() const;
     std::shared_ptr<UsbHost> LinkHost() const;
     UsbHost::Lost            LostFor(const std::shared_ptr<UsbHost>& host);
+    bool                     CloseHost();
     void                     Plug(const UsbHostType& type, const std::string& text);
     void                     SetHost(std::shared_ptr<UsbHost> host);
     UsbCable                 TargetLocked() const;

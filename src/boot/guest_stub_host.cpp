@@ -21,14 +21,14 @@ bool GuestStubHost::ShouldRegister() {
 
 bool GuestStubHost::LargestVictimSection(uint32_t o32_pa, uint16_t objcnt,
                                          uint32_t& out_va, uint32_t& out_size) {
-    auto& mem = emu_.Get<EmulatedMemory>();
-    const auto& romhdr = emu_.Get<GuestXipImage>().Primary()->toc.romhdr;
+    auto& image = emu_.Get<GuestXipImage>();
+    const auto& romhdr = image.Primary()->toc.romhdr;
     out_va   = 0;
     out_size = 0;
     for (uint32_t i = 0; i < objcnt; ++i) {
         const uint32_t o       = o32_pa + i * kO32RomSize;
-        const uint32_t psize   = mem.ReadWord(o + kO32OffPsize);
-        const uint32_t dataptr = mem.ReadWord(o + kO32OffDataptr);
+        const uint32_t psize   = image.ReadWord(o + kO32OffPsize);
+        const uint32_t dataptr = image.ReadWord(o + kO32OffDataptr);
         if (psize == 0 || dataptr < romhdr.physfirst) continue;
         if (uint64_t(dataptr) + psize > romhdr.physlast) continue;
         if (psize > out_size) {

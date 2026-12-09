@@ -8,6 +8,7 @@
 #include "../../socs/vr4111/vr4111_id.h"
 #include "../../socs/vr4121/vr4121_id.h"
 #include "../../socs/vr4122/vr4122_id.h"
+#include "../../socs/vr4131/vr4131_id.h"
 
 namespace cerfcore {
 
@@ -22,7 +23,8 @@ public:
 
     bool ShouldRegister() override {
         const std::string_view soc = emu_.Get<BoardContext>().GetSocId();
-        return soc == SocId::Vr4102 || soc == SocId::Vr4111 || soc == SocId::Vr4121 || soc == SocId::Vr4122;
+        return soc == SocId::Vr4102 || soc == SocId::Vr4111 || soc == SocId::Vr4121 ||
+               soc == SocId::Vr4122 || soc == SocId::Vr4131;
     }
 
     MipsFixedFields Config() const override { return kConfig; }

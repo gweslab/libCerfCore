@@ -1,0 +1,17 @@
+{
+  "name": "Casio J740",
+  "board_family_ids": ["casio_j740"],
+  "panels": [
+    {
+      "side": "top",
+      "align": "center",
+      "width": 0.1,
+      "height": 0.06,
+      "content": {},
+      "indicators": [{ "lamp": { "object": ["notification_led"] }, "x": 0.5, "y": 0.5, "size": 0.7 }]
+    },
+    { "side": "bottom", "align": "center", "width": 1.0, "height": 0.14, "content": "casio_j740_bezel" },
+    { "side": "bottom", "align": "center", "width": 1.0, "height": 0.4, "content": "casio_j740_keys" },
+    { "side": "bottom", "align": "center", "device": ["dock", "stowaway"], "content": "casio_j740_stowaway_keys" }
+  ]
+}

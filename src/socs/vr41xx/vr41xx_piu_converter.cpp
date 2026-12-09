@@ -96,6 +96,11 @@ void Vr41xxPiuConverter::OnReady() {
 uint32_t Vr41xxPiuConverter::MmioBase() const { return emu_.Get<Vr41xxBufferedPiu>().Piu2Base(); }
 uint32_t Vr41xxPiuConverter::MmioSize() const { return emu_.Get<Vr41xxBufferedPiu>().Piu2Size(); }
 
+int Vr41xxPiuConverter::NextPage() {
+    std::lock_guard<std::mutex> lk(mtx_);
+    return next_page_;
+}
+
 int Vr41xxPiuConverter::ConvertCoordinates(uint16_t pos_x, uint16_t pos_y, bool contact) {
     emu_.Get<Vr41xxCmu>().RequireClock(kCmuMskPiu, "PIU coordinate sample");
     Vr41xxPiuPanel& panel = emu_.Get<Vr41xxPiuPanel>();

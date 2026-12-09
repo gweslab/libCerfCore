@@ -38,7 +38,7 @@ constexpr const char* kName = "CRONOS3E internal flash";
 constexpr uint8_t kNandId[] = {0xECu, 0x73u};
 
 constexpr SmallPageNandGeometry kNandGeometry = {
-    1024u, 2u, kNandId, sizeof(kNandId), true,
+    1024u, 2u, kNandId, sizeof(kNandId), true, false,
 };
 
 class NecCronos3eInternalFlash : public Vrc4172ChipSelected<Peripheral> {
@@ -121,7 +121,8 @@ private:
         if (was_selected && (value & kControlCeHigh)) chip_.Deselect();
     }
 
-    SmallPageNandImage image_{emu_, kName, kNandGeometry.blocks};
+    SmallPageNandImage image_{kName, kNandGeometry.blocks,
+                              [this](const char* message) { emu_.Get<Fatal>().UserError("%s", message); }};
     SmallPageNandFlash chip_{emu_, kName, kNandGeometry, image_};
     uint8_t            control_         = 0;
     bool               control_written_ = false;

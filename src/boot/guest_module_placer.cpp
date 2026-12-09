@@ -7,7 +7,6 @@
 
 #include <cerfcore/core/cerf_emulator.h>
 #include <cerfcore/core/log.h>
-#include <cerfcore/cpu/emulated_memory.h>
 #include "../boards/page_table_builder.h"
 
 namespace cerfcore {
@@ -36,7 +35,6 @@ uint32_t GuestModulePlacer::ComputeVbase(uint32_t orig_vbase,
                                           const char* victim_name) {
     auto& image = emu_.Get<GuestXipImage>();
     auto& pt    = emu_.Get<PageTableBuilder>();
-    auto& mem   = emu_.Get<EmulatedMemory>();
     const auto& toc = image.Primary()->toc;
 
     uint32_t slot_ceiling = 0xFFFFFFFFu;   /* lowest module vbase > victim */
@@ -44,12 +42,12 @@ uint32_t GuestModulePlacer::ComputeVbase(uint32_t orig_vbase,
     for (const auto& m : toc.modules) {
         const uint32_t e32_pa = pt.VaToPa(m.ulE32Offset);
         if (e32_pa) {
-            const uint32_t vb = mem.ReadWord(e32_pa + e32_off_vbase);
+            const uint32_t vb = image.ReadWord(e32_pa + e32_off_vbase);
             if (vb && vb > orig_vbase && vb < slot_ceiling) slot_ceiling = vb;
         }
         const uint32_t o32_pa = pt.VaToPa(m.ulO32Offset);
         if (o32_pa) {
-            const uint32_t code = mem.ReadWord(o32_pa + kO32OffRealaddr);
+            const uint32_t code = image.ReadWord(o32_pa + kO32OffRealaddr);
             if (code >= kModCodeBase && code < kModCodeEnd && code < lowest_code)
                 lowest_code = code;
         }
@@ -82,7 +80,7 @@ uint32_t GuestModulePlacer::ComputeVbase(uint32_t orig_vbase,
     const uint32_t new_vbase = new_code - orig_slot_base;
 
     const uint32_t romhdr_pa     = pt.VaToPa(toc.romhdr_va);
-    const uint32_t dllfirst      = mem.ReadWord(romhdr_pa);
+    const uint32_t dllfirst      = image.ReadWord(romhdr_pa);
     const uint32_t dll_load_base = dllfirst & 0xFFFF0000u;
     if (new_vbase < dll_load_base) {
         const uint32_t new_dllfirst = (new_vbase & 0xFFFF0000u) | (dllfirst & 0xFFFFu);

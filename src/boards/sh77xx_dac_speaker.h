@@ -1,11 +1,7 @@
 #pragma once
 
 #include <cerfcore/core/service.h>
-#include "../execution/guest_cycle_clock.h"
-#include "../host/host_pcm_queue.h"
-#include "../host/paced_wave_out.h"
-#include "../socs/guest_sample_clock.h"
-#include "../socs/rated_tick_count.h"
+#include "../host/guest_level_player.h"
 
 #include <cstdint>
 #include <functional>
@@ -28,19 +24,10 @@ protected:
 
 private:
     void Update();
-    void Render();
-    void Flush();
-    void EndStream();
 
-    GuestCycleClock* clock_ = nullptr;
-    Sh77xxDac*       dac_   = nullptr;
-    PacedWaveOut     paced_;
-    HostPcmQueue     out_;
-    RatedTickCount   samples_{emu_};
-    GuestSampleClock flush_{emu_};
-    uint64_t         rendered_ = 0u;
-    int16_t          level_    = 0;
-    bool             audible_  = false;
+    Sh77xxDac*       dac_ = nullptr;
+    GuestLevelPlayer player_{emu_};
+    int32_t          level_ = 0;
 };
 
 }

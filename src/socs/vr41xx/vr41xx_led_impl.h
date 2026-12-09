@@ -40,7 +40,12 @@ constexpr uint32_t kOffCnt   = 0x08u;
 constexpr uint32_t kOffAstc  = 0x0Au;
 constexpr uint32_t kOffInt   = 0x0Cu;
 
-constexpr uint16_t kHltcUnstated = 0x0000u;
+constexpr uint32_t kOffPad   = 0x0Eu;
+
+constexpr uint32_t kHltcMask   = 0x3FFFFu;
+constexpr uint16_t kHltchMask  = 0x0003u;
+constexpr uint32_t kHltcLowDef = 0x0FFFFu;
+constexpr uint32_t kHltcHiDef  = 0x30000u;
 
 /* HTS[4..0] is "Values compared to bits 15 to 11 of LED HL Time Count" (VR4111 UM 24.2.1 p494)
    and LTS[6..0] "Values compared to bits 17 to 11" (24.2.2 p495), both scaling bit 11 as
@@ -84,7 +89,8 @@ constexpr uint16_t kIntLedint = 0x0001u;
 
 constexpr ObjectRgb kLedColor{78, 201, 90};
 
-template <const std::string_view& Soc, uint32_t Base, Vr41xxRtcxDomain kClock>
+template <const std::string_view& Soc, uint32_t Base, Vr41xxRtcxDomain kClock, bool kByteWrites = false,
+          bool kWordAccess = false, bool kHltcCounter = false>
 class Vr41xxLedBase : public Peripheral, public MachineLamp {
 public:
     using Peripheral::Peripheral;
@@ -126,9 +132,10 @@ public:
             if (emu_.Get<GuestCpuReset>().DeliveredResetWasResume()) return;
             std::lock_guard<std::mutex> lk(state_mutex_);
             if (kind == ResetLineKind::Rtc) {
-                cnt_ = kCntPowerOn;
-                hts_ = kHtsPowerOn;
-                lts_ = kLtsPowerOn;
+                cnt_          = kCntPowerOn;
+                hts_          = kHtsPowerOn;
+                lts_          = kLtsPowerOn;
+                hltc_defined_ = 0u;
             }
             ApplyOtherResetLocked();
         });
@@ -144,14 +151,17 @@ public:
         switch (addr - Base) {
             case kOffHts: return hts_;
             case kOffLts: return lts_;
-            case kOffHltcl:
-            case kOffHltch: return kHltcUnstated;
+            case kOffHltcl: return static_cast<uint16_t>(HltcLocked(addr, kHltcLowDef));
+            case kOffHltch: return static_cast<uint16_t>(HltcLocked(addr, kHltcHiDef) >> 16);
             case kOffCnt: return cnt_;
             /* LEDASTCREG "The set value is read during a read" (VR4111 UM 24.2.4 p497). */
             case kOffAstc: return astc_;
             /* casio_cassiopeia_em500_ppc2000 gwes.exe sub_74CBC @0x74D0E "jalx sub_1C138",
                whose body is "*a1 = a2; return *a3;" with a3 = LEDINTREG. */
             case kOffInt: return int_;
+            case kOffPad:
+                if constexpr (kWordAccess) return 0u;
+                [[fallthrough]];
             default: HaltUnsupportedAccess("LED ReadHalf", addr, 0);
         }
     }
@@ -163,21 +173,38 @@ public:
         Refresh();
     }
     void WriteByte(uint32_t addr, uint8_t value) override {
-        HaltUnsupportedAccess("LED WriteByte", addr, value);
+        if constexpr (!kByteWrites) {
+            HaltUnsupportedAccess("LED WriteByte", addr, value);
+        } else {
+            const uint32_t off   = (addr - Base) & ~1u;
+            const uint32_t shift = (addr & 1u) * 8u;
+            {
+                std::lock_guard<std::mutex> lk(state_mutex_);
+                const uint16_t kept = static_cast<uint16_t>(LaneBaseLocked(off, addr, value) & ~(0x00FFu << shift));
+                WriteHalfLocked(Base + off, static_cast<uint16_t>(kept | (value << shift)));
+            }
+            Refresh();
+        }
     }
     /* casio_cassiopeia_e55 gwes.exe sub_AC1EC @0xAC244 "sw $t6, 0x240($t7)" and @0xAC250
        "sw $zero, 0x244($t8)"; nec_mobilepro_700_ce2 leddrv.dll sub_153054C @0x15305D8
        "sw $t3, 0x240($t4)". */
     void WriteWord(uint32_t addr, uint32_t value) override {
-        const uint32_t off = addr - Base;
-        if (off != kOffHts && off != kOffHltcl)
-            HaltUnsupportedAccess("LED WriteWord", addr, value);
+        if constexpr (!kWordAccess) {
+            const uint32_t off = addr - Base;
+            if (off != kOffHts && off != kOffHltcl) HaltUnsupportedAccess("LED WriteWord", addr, value);
+        }
         WriteWordAsHalves(addr, value);
     }
 
     uint8_t  ReadByte (uint32_t addr) override { HaltUnsupportedAccess("LED ReadByte", addr, 0); }
-    uint32_t ReadWord (uint32_t addr) override { HaltUnsupportedAccess("LED ReadWord", addr, 0); }
-
+    uint32_t ReadWord (uint32_t addr) override {
+        if constexpr (kWordAccess) {
+            return ReadWordAsHalves(addr);
+        } else {
+            HaltUnsupportedAccess("LED ReadWord", addr, 0);
+        }
+    }
     void SaveState(StateWriter& w) override {
         std::lock_guard<std::mutex> lk(state_mutex_);
         const uint64_t  elapsed = BlinkTicksLocked();
@@ -186,13 +213,22 @@ public:
         w.Write("cnt", fold.cnt); w.Write("hts", hts_); w.Write("lts", lts_); w.Write("astc", astc_); w.Write("int", fold.intr);
         w.Write("blink_elapsed", elapsed);
         w.Write("astc_remaining", fold.remaining);
+        if constexpr (kHltcCounter) {
+            w.Write("hltc", static_cast<uint32_t>((hltc_start_ + (rtcx_.Now() - hltc_anchor_)) & kHltcMask));
+            w.Write("hltc_defined", hltc_defined_);
+        }
     }
     void RestoreState(StateReader& r) override {
         std::lock_guard<std::mutex> lk(state_mutex_);
         r.Read("cnt", cnt_); r.Read("hts", hts_); r.Read("lts", lts_); r.Read("astc", astc_); r.Read("int", int_);
         uint64_t blink_elapsed = 0;
         r.Read("blink_elapsed", blink_elapsed); r.Read("astc_remaining", astc_remaining_);
+        if constexpr (kHltcCounter) {
+            r.Read("hltc", hltc_start_);
+            r.Read("hltc_defined", hltc_defined_);
+        }
         rtcx_.Rebase();
+        hltc_anchor_ = rtcx_.Now();
         ReanchorBlinkLocked(blink_elapsed);
         last_pair_index_ = (cnt_ & kCntEnable) ? PairIndexLocked() : 0;
     }
@@ -224,6 +260,17 @@ private:
         Refresh();
     }
 
+    uint16_t LaneBaseLocked(uint32_t off, uint32_t addr, uint8_t value) {
+        switch (off) {
+            case kOffHts:  return hts_;
+            case kOffLts:  return lts_;
+            case kOffCnt:  return cnt_;
+            case kOffAstc: return astc_;
+            case kOffInt:  return 0u;
+            default:       HaltUnsupportedAccess("LED WriteByte", addr, value);
+        }
+    }
+
     void WriteHalfLocked(uint32_t addr, uint16_t value) {
         EvaluateLocked();
         switch (addr - Base) {
@@ -236,7 +283,18 @@ private:
                 NoteTimeChangeLocked("LEDLTSREG", value);
                 break;
             case kOffHltcl:
+                WriteHltcLocked(addr, value, value, kHltcLowDef);
+                break;
             case kOffHltch:
+                if ((value & ~kHltchMask) != 0u) HaltUnsupportedAccess("LEDHLTCHREG write sets an RFU bit", addr, value);
+                WriteHltcLocked(addr, value, static_cast<uint32_t>(value) << 16, kHltcHiDef);
+                break;
+            case kOffPad:
+                if constexpr (kWordAccess) {
+                    if (value != 0u) HaltUnsupportedAccess("LED WriteHalf", addr, value);
+                } else {
+                    HaltUnsupportedAccess("LED WriteHalf", addr, value);
+                }
                 break;
             case kOffCnt:
                 WriteCntLocked(static_cast<uint16_t>(value & kCntMask));
@@ -248,6 +306,33 @@ private:
             default: HaltUnsupportedAccess("LED WriteHalf", addr, value);
         }
         UpdateLocked();
+    }
+
+    uint32_t HltcLocked(uint32_t addr, uint32_t bits) {
+        if constexpr (kHltcCounter) {
+            if (cnt_ & kCntEnable) HaltUnsupportedAccess("LED HL time count read while LEDENABLE is set", addr, 0);
+            if ((hltc_defined_ & bits) != bits) HaltUnsupportedAccess("LED HL time count read before its write", addr, 0);
+            return static_cast<uint32_t>((hltc_start_ + (rtcx_.Now() - hltc_anchor_)) & kHltcMask);
+        } else {
+            HaltUnsupportedAccess("LED HL time count read", addr, bits);
+        }
+    }
+
+    void WriteHltcLocked(uint32_t addr, uint16_t value, uint32_t bits_value, uint32_t bits) {
+        if constexpr (kHltcCounter) {
+            if (cnt_ & kCntEnable)
+                LOG(Periph, "[LED] HL time count 0x%08X=0x%04X written while LEDENABLE is set\n", addr, value);
+            const uint64_t now     = rtcx_.Now();
+            const uint32_t current = static_cast<uint32_t>((hltc_start_ + (now - hltc_anchor_)) & kHltcMask);
+            hltc_start_   = (current & ~bits) | (bits_value & bits);
+            hltc_anchor_  = now;
+            hltc_defined_ |= bits;
+        } else {
+            (void)addr;
+            (void)value;
+            (void)bits_value;
+            (void)bits;
+        }
     }
 
     uint64_t BlinkTicksLocked() { return blink_.CountAt(rtcx_.Now()); }
@@ -365,6 +450,10 @@ private:
 
     uint64_t last_pair_index_ = 0;
     uint16_t astc_remaining_  = 0;
+
+    uint32_t hltc_start_   = 0;
+    uint64_t hltc_anchor_  = 0;
+    uint32_t hltc_defined_ = 0;
 
     GuestCycleClock*        clock_            = nullptr;
     GuestCycleClock::Event* event_            = nullptr;

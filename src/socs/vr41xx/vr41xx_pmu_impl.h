@@ -194,6 +194,8 @@ public:
         }
         const uint16_t msk = static_cast<uint16_t>(1u << (12 + bit));
         const uint16_t trg = static_cast<uint16_t>(1u << (8 + bit));
+        LOG(SocReset, "[VR41XX PMU] GPIO%d %d->%d while hibernating, wake control 0x%04X\n", pin, prev ? 1 : 0,
+            level ? 1 : 0, cnt);
         if ((cnt & msk) == 0u) return;
         if (((cnt & trg) != 0u) == level) return;
         if (pin <= 3) SetIntBits(msk);

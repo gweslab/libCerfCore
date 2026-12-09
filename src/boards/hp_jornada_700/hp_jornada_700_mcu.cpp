@@ -1,5 +1,7 @@
 #include "../../socs/sa11xx/sa11xx_ssp_device.h"
 
+#include "../../core/bit_reverse.h"
+
 #include <cerfcore/core/byte_order.h>
 #include <cerfcore/core/cerf_emulator.h>
 #include <cerfcore/core/fatal.h>
@@ -23,14 +25,6 @@ namespace cerfcore {
 
 namespace {
 
-/* HP doc §4.2: both directions are bit-reversed within each byte ("to send
-   0xCA, shuffle to 0x53"); the OAL's reverse helper is nk.exe sub_8004F2BC. */
-uint8_t BitRev8(uint8_t v) {
-    v = (uint8_t)((v >> 4) | (v << 4));
-    v = (uint8_t)(((v & 0xCCu) >> 2) | ((v & 0x33u) << 2));
-    return (uint8_t)(((v & 0xAAu) >> 1) | ((v & 0x55u) << 1));
-}
-
 /* Jornada 720 keyboard/touch/battery/PWM MCU: HP doc §4; jornada720 nk.exe sub_8004F244. */
 class HpJornada700Mcu : public Sa11xxSspDevice {
 public:
@@ -52,8 +46,8 @@ public:
     Pins WiredTo() const override { return Pins::SerialPort4; }
 
     uint16_t Exchange(uint16_t tx_frame) override {
-        const uint8_t byte = BitRev8(static_cast<uint8_t>(tx_frame));
-        return BitRev8(Consume(byte));
+        const uint8_t byte = static_cast<uint8_t>(ReverseBits(static_cast<uint8_t>(tx_frame), 8u));
+        return static_cast<uint16_t>(ReverseBits(Consume(byte), 8u));
     }
 
     void SaveState(StateWriter& w) override {
@@ -142,8 +136,6 @@ private:
        actually uses - sub_8004F454 sends D5/D7, level, 0x3F trailer). */
     enum : uint8_t {
         kTxDummy        = 0x11,
-        /* The OAL sends the read-clock dummy as raw wire 0x11 (not bit-reversed
-           like commands), so it arrives here as BitRev8(0x11)=0x88. */
         kTxDummyRaw     = 0x88,
         kGetMcuVersion  = 0x80,
         kGetScanKeyCode = 0x90,

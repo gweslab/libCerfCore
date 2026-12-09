@@ -1,0 +1,6 @@
+{
+  "name": "Casio Cassiopeia BE-300",
+  "short_name": "BE-300",
+  "board_family_id": "casio_j740",
+  "support_level": "bootable_full"
+}

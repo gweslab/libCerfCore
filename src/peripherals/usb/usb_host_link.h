@@ -59,6 +59,7 @@ private:
         kConfigure,
         kInterfaces,
         kReady,
+        kAttach,
     };
 
     struct Done {
@@ -68,6 +69,7 @@ private:
 
     void Run();
     void RunOnce();
+    void BeginAttach();
     void StartReset();
     void BeginReset();
     void Lose();
@@ -85,6 +87,7 @@ private:
     UsbHostTransfers        transfers_;
     DeferredJobs*           jobs_     = nullptr;
     GuestCycleClock*        clock_    = nullptr;
+    GuestCycleClock::Event* attach_   = nullptr;
     GuestCycleClock::Event* recovery_ = nullptr;
     GuestCycleClock::Event* timeout_  = nullptr;
     GuestCycleClock::Event* idle_     = nullptr;

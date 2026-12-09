@@ -56,8 +56,7 @@ private:
     void SetTouchKey(size_t index, bool down) {
         if (touch_keys_down_[index] == down) return;
         touch_keys_down_[index] = down;
-        auto* button = dynamic_cast<MachineButton*>(
-            emu_.Get<MachineObjectTree>().Find({kNokiaSeaRayTouchKeys[index].id}));
+        auto* button = emu_.Get<MachineObjectTree>().FindAs<MachineButton>({kNokiaSeaRayTouchKeys[index].id});
         if (down) {
             button->Down();
         } else {

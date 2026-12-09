@@ -45,7 +45,6 @@ public:
         tree.Add(this);
         tree.Add(&button_, this);
         emu_.Get<Hibernation>().RegisterPostRestoreListener([this] {
-            gap_.PostRestore();
             emu_.Get<DeferredJobs>().PostToGuestThread([this] {
                 auto& server = emu_.Get<Msm8255HandsetRemoteServer>();
                 server.ReportHeadsetButton(false);
@@ -96,6 +95,7 @@ public:
         PublishButton();
         if (old != HandsetAccessory::kNone && old != now) ReportEjected();
         if (now != HandsetAccessory::kNone && old != now) ReportInserted();
+        gap_.PostRestore();
     }
 
 protected:

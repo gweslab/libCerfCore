@@ -1,11 +1,14 @@
 #include "casio_jx670_companion.h"
 
 #include <cerfcore/boards/board_context.h>
+#include "casio_jx670_eeprom.h"
 #include "casio_jx670_family_id.h"
 #include "casio_jx670_guest_writes.h"
 #include <cerfcore/core/cerf_emulator.h>
 #include <cerfcore/core/fatal.h>
 #include <cerfcore/core/log.h>
+#include <cerfcore/cpu/emulated_memory.h>
+#include "../../peripherals/casio_companion_battery/casio_companion_battery.h"
 #include "../../peripherals/peripheral_dispatcher.h"
 #include "../../socs/vr41xx/vr41xx_giu.h"
 #include "../casio_key_word.h"
@@ -21,26 +24,6 @@ namespace {
 
 /* nk_main_kernel.exe sub_9F0389EC @0x9F0389EC */
 constexpr uint32_t kOffCtrl8904 = 0x8904u;
-
-/* nk_main_kernel.exe sub_9F038AF0 @0x9F038AF8 */
-constexpr uint32_t kOffSysCtrlLo = 0x0010u;
-constexpr uint32_t kOffSysCtrlHi = 0x004Cu;
-
-constexpr uint32_t kOffIntStatus0004 = 0x0004u;
-constexpr uint16_t kIntStatusAudio   = 0x100u;
-/* casio_cassiopeia_em500_ppc2000 nk_main_kernel.exe @0x9F036180 andi 0x200 -> loc_9F03623C
-   -> loc_9F036554, the 0x0304 cause demux @0x9F036608. */
-constexpr uint16_t kIntStatusTouch   = 0x200u;
-constexpr uint16_t kIntStatusKeys    = 0x2u;
-
-constexpr uint32_t kOffKeyChannel0014 = 0x0014u;
-constexpr uint32_t kKeyChannelEnable  = 0x8u;
-
-/* nk_main_kernel.exe sub_9F08EE0C case 20 writes 12 to 0xAA000030; loc_9F03703C
-   @0x9F0370B8 lw 0xAA000030 / and 0xFFFFFFF7 / @0x9F0370C4 sw clears bit3 while
-   servicing. */
-constexpr uint32_t kOffIntMask0030 = 0x0030u;
-constexpr uint32_t kIntMaskAudio   = 0x8u;
 
 /* nk_main_kernel.exe @0x9F03393C li $a0, 0xE01 = pins 0,9,10,11 -> @0x9F033948 sh ICU
    MGIUINTLREG 0xAF000094 and @0x9F0339C0 sh GIUINTENL 0xAF00014C ($a0 unclobbered
@@ -65,50 +48,16 @@ constexpr uint32_t kOffMboxResp2 = 0x890Cu;
 constexpr uint32_t kOffVariantStrap = 0xA0E0u;
 constexpr uint32_t kVariantStrap    = 0x3u;
 
-/* nk_main_kernel.exe @0x9F0331FC-0x9F033208 (|1), @0x9F033238-0x9F033244 (&~1),
-   @0x9F033248-0x9F033254 (|2), @0x9F033278-0x9F033284 (&~2). */
-constexpr uint32_t kOffCtrlA0D4 = 0xA0D4u;
-
-/* nk_main_kernel.exe @0x9F03C188-0x9F03C194 (lw; |1; sh); sub_9F08EE0C
-   SYSINTR-19/28/30/31 cases. */
-constexpr uint32_t kOffClk8004 = 0x8004u;
-
-/* nk_main_kernel.exe @0x9F032CDC (sw 0), sub_9F03473C @0x9F034834/@0x9F034844,
-   @0x9F038994 (sw 0). */
-constexpr uint32_t kOffLatch1110 = 0x1110u;
-
-constexpr uint32_t kOffReg1054     = 0x1054u;
-constexpr uint32_t kReg1054Status  = 0x0070u;
-constexpr uint32_t kReg1054Written = 0x0033u;
 
 constexpr uint32_t kOffRegA0DC    = 0xA0DCu;
 constexpr uint32_t kRegA0DCBoot   = 0x0085u;
 constexpr uint32_t kRegA0DCEnable = 0x0001u;
 constexpr uint32_t kOffStatus1010 = 0x1010u;
+constexpr uint32_t kOffSocketA00C = 0xA00Cu;
 
 constexpr uint32_t kCtrl8904Written  = 0x001Bu;
-constexpr uint32_t kCtrlA0D4Written  = 0x0003u;
-constexpr uint32_t kClk8004Written   = 0x1711u;
-constexpr uint32_t kLatch1110Written = 0x0001u;
-constexpr uint32_t kLatch1118Written = 0x0001u;
-constexpr uint32_t kLatch130CWritten = 0x0010u;
-constexpr uint32_t kAdcCtrl89CWritten = 0x003Cu;
 constexpr uint32_t kCause8800Ack     = 0x0002u;
 constexpr uint32_t kSibWritten[]     = {0x7FFu, 0x7Fu, ~0u, ~0u, ~0u};
-
-constexpr uint32_t kSysCtrlWritten[] = {
-    0x3Cu, 0x3Cu, 0x3Cu, 0x3Fu, 0x3Cu, 0x30u, 0x30u, 0x3Cu,
-    0x3Cu, 0x3Cu, 0x30u, 0x3Cu, 0x30u, 0x30u, 0x30u, 0x30u,
-};
-
-constexpr uint32_t kOffLatch1118  = 0x1118u;
-
-/* nk_main_kernel.exe @0x9F035930 (sw 0x10), idle sub_9F038554 @0x9F0388F4
-   (lw; andi 1). */
-constexpr uint32_t kOffLatch130C  = 0x130Cu;
-
-/* remocon.dll mapper @0xED181C-0xED1820; init RMW @0xED158C. */
-constexpr uint32_t kOffAdcCtrl89C = 0x089Cu;
 
 /* nk_main_kernel.exe sub_9F08EE0C @0x9F08EE28 (lhu) + @0x9F08EE34 (sh &0xFDFF). */
 constexpr uint32_t kOffIntCfg8404 = 0x8404u;
@@ -134,57 +83,93 @@ void CasioJx670Companion::OnReady() {
     audio_.Init(emu_, [this] { UpdateIrqLine(); });
     codec_.Init(emu_, [this](bool on) { audio_.SetRateDoubler(on); });
     display_.Init(emu_);
-    modem_ = &emu_.Get<CasioJx670Modem>();
-    touch_.Init(emu_, [this] { UpdateIrqLine(); });
+    siu_ = &emu_.Get<CasioJx670Siu>();
+    eeprom_.Init(emu_.Get<CasioJx670Eeprom>());
+    touch_.Init(emu_, [this] { UpdateIrqLine(); },
+                [this](const char* reason) { emu_.Get<Fatal>().Die("EM-500 companion touch: %s", reason); },
+                [](int x, int y) { return CasioCompanionTouch::PanelPoint{x, y}; },
+                [this](uint32_t command) {
+                    return emu_.Get<CasioCompanionBattery>().CommandPortSample(command, a0c4_.BackupCellSelected());
+                });
     keys_.Init(emu_.Get<CasioKeyWord>(), [this] { UpdateIrqLine(); });
+    usb_.Init(emu_.Get<EmulatedMemory>(), [this] { UpdateIrqLine(); });
     emu_.Get<GuestDeepSleep>().RegisterUserWakeInput(
         [this] { keys_.LatchWake(CasioKeyWord::kPowerButton); });
     emu_.Get<GuestCpuReset>().RegisterResetListener([this](ResetLineKind) {
+        audio_.PowerOn();
         PowerOnRegisters();
         display_.PowerOnRegisters();
         touch_.PowerOnRegisters();
         eeprom_.PowerOnRegisters();
-        if (!emu_.Get<GuestCpuReset>().DeliveredResetWasResume()) keys_.PowerOnRegisters();
+        if (!emu_.Get<GuestCpuReset>().DeliveredResetWasResume()) keys_.PowerOn();
     });
     emu_.Get<GuestCpuReset>().RegisterResetReleaseListener([this] { UpdateIrqLine(); });
     emu_.Get<PeripheralDispatcher>().Register(this);
 }
 
 void CasioJx670Companion::PowerOnRegisters() {
-    mbox_cmd_ = ctrl8904_ = ctrl_a0d4_ = clk8004_ = 0;
-    reg_1110_ = reg_1054_ = reg_a0dc_ = 0;
+    mbox_cmd_ = ctrl8904_ = 0;
+    reg_a0dc_ = 0;
+    dock_pin_.PowerOn();
+    latches_.PowerOn();
+    eeprom_control_.PowerOn();
     intcfg8404_ = 0;
     socket_.PowerOnRegisters();
     codec_.PowerOnRegisters();
-    latch1118_ = latch130C_ = adc_ctrl_89C_ = 0;
     for (uint32_t& v : sib_regs_) v = 0;
-    for (std::atomic<uint32_t>& v : sys_ctrl_) v.store(0u, std::memory_order_release);
+    interrupts_.PowerOn();
+    a0c4_.PowerOn();
+    gates_.PowerOn();
+    usb_.PowerOn();
+    comm_.PowerOn();
 }
 
-uint16_t CasioJx670Companion::IntStatus() const {
-    const uint32_t mask =
-        sys_ctrl_[(kOffIntMask0030 - kOffSysCtrlLo) / 4u].load(std::memory_order_acquire);
-    const uint32_t key_channel =
-        sys_ctrl_[(kOffKeyChannel0014 - kOffSysCtrlLo) / 4u].load(std::memory_order_acquire);
-    const bool audio = audio_.IrqPending() && (mask & kIntMaskAudio) != 0u;
-    const bool keys  = keys_.IrqPending() && (key_channel & kKeyChannelEnable) != 0u;
-    return static_cast<uint16_t>((audio ? kIntStatusAudio : 0u) |
-                                 (touch_.IrqPending() ? kIntStatusTouch : 0u) |
-                                 (keys ? kIntStatusKeys : 0u));
+uint32_t CasioJx670Companion::RawSources() const {
+    using Irq = CasioCompanionInterrupts;
+    return (audio_.IrqPending() ? 1u << Irq::kSourceAudio : 0u) | (touch_.IrqPending() ? 1u << Irq::kSourceTouch : 0u) |
+           (keys_.IrqPending() ? 1u << Irq::kSourceKeys : 0u) | (comm_.IrqPending() ? 1u << Irq::kSourceCommMode : 0u) |
+           (dock_pin_.Interrupt() ? 1u << Irq::kSourcePins : 0u) | (usb_.IrqPending() ? 1u << Irq::kSourceUsb : 0u);
+}
+
+void CasioJx670Companion::SetSiuLevel(bool level) {
+    comm_.SetModemLevel(level);
+    UpdateIrqLine();
+}
+
+template <class Unit>
+bool CasioJx670Companion::WriteUnit(Unit& unit, uint32_t off, uint32_t value) {
+    switch (unit.Write(off, value)) {
+        case CasioCompanionAccess::kNotMine:  return false;
+        case CasioCompanionAccess::kHandled:  return true;
+        case CasioCompanionAccess::kRejected: HaltUnsupportedAccess("EM-500 companion write", kBase + off, value);
+    }
+    return false;
+}
+
+template <class Unit>
+bool CasioJx670Companion::WriteLineUnit(Unit& unit, uint32_t off, uint32_t value) {
+    if (!WriteUnit(unit, off, value)) return false;
+    UpdateIrqLine();
+    return true;
 }
 
 uint8_t CasioJx670Companion::ReadByte(uint32_t addr) {
+    if (siu_->Owns(addr)) return siu_->ReadByte(addr);
     const uint32_t off = addr - kBase;
     if (uint8_t v; display_.TryReadByte(off, v)) return v;
-    if (uint8_t v; modem_->TryReadByte(off, v)) return v;
     HaltUnsupportedAccess("EM-500 companion ReadByte", addr, 0);
 }
 
 uint16_t CasioJx670Companion::ReadHalf(uint32_t addr) {
+    if (siu_->Owns(addr)) return siu_->ReadHalf(addr);
     const uint32_t off = addr - kBase;
     if (uint16_t v; display_.TryReadHalf(off, v)) return v;
-    if (uint16_t kv; keys_.TryReadHalf(off, kv)) return kv;
-    if (off == kOffIntStatus0004) return IntStatus();
+    if (uint32_t kv = 0; keys_.Read(off, kv) == CasioCompanionKeys::Access::kHandled) return static_cast<uint16_t>(kv);
+    if (uint32_t iv = 0; CasioCompanionInterrupts::Owns(off)) {
+        if (interrupts_.Read(off, RawSources(), iv) != CasioCompanionInterrupts::Access::kHandled)
+            HaltUnsupportedAccess("EM-500 companion interrupt ReadHalf", addr, 0);
+        return static_cast<uint16_t>(iv);
+    }
     /* mailbox cmd 0x8900 bit9 (0x200) = busy; cdm.dll sub_EE15EC @0xEE1624
        busy-waits `while (*0x8900 & 0x200)`. Not-busy: command completes instantly
        (no sub-CPU), matching ReadWord 0x8900 = 0. */
@@ -194,24 +179,22 @@ uint16_t CasioJx670Companion::ReadHalf(uint32_t addr) {
        matching ReadWord 0x8910 = 0. */
     if (off == kOffMboxResp) return 0u;
     if (off == kOffIntCfg8404) return intcfg8404_;
-    /* socket.dll sub_F42258 @0xF42284 (lhu) / @0xF42292 (sh), mask 0x1010
-       call @0xF41986-0xF41990, table[5]=+4 @0xF421D6. */
-    if (off == kOffClk8004) return static_cast<uint16_t>(clk8004_);
-    if (uint16_t sv; socket_.TryReadHalf(off, sv)) return sv;
-    if (uint16_t mv; modem_->TryReadHalf(off, mv)) return mv;
-    if (off == 0x0020u)
-        return static_cast<uint16_t>(sys_ctrl_[(0x0020u - kOffSysCtrlLo) / 4u].load(std::memory_order_acquire));
+    if (uint32_t cv = 0; comm_.Read(off, cv) == CasioCompanionCommMode::Access::kHandled)
+        return static_cast<uint16_t>(cv);
+    if (uint32_t lv = 0; latches_.ReadHalf(off, lv) == CasioCompanionSerialLatches::Access::kHandled)
+        return static_cast<uint16_t>(lv);
     /* nk_main_kernel.exe @0x9F038904/@0x9F03890C/@0x9F038914 (lh x3, $t1
        overwritten untested, before cop0 0x22); xref-complete, no writer. */
     if (off == 0x0404u) return 0u;
-    if (uint16_t av; audio_.TryReadHalf(off, av)) return av;
+    if (uint32_t av = 0; audio_.ReadHalf(off, av) == CasioCompanionAudio::Access::kHandled) return static_cast<uint16_t>(av);
     HaltUnsupportedAccess("EM-500 companion ReadHalf", addr, 0);
 }
 
 uint32_t CasioJx670Companion::ReadWord(uint32_t addr) {
+    if (siu_->Owns(addr)) return siu_->ReadWord(addr);
     const uint32_t off = addr - kBase;
     if (uint32_t v; display_.TryReadWord(off, v)) return v;
-    if (uint32_t mv; modem_->TryReadWord(off, mv)) return mv;
+    if (uint32_t lv = 0; latches_.ReadWord(off, lv) == CasioCompanionSerialLatches::Access::kHandled) return lv;
     if (uint32_t tv; touch_.TryReadWord(off, tv)) return tv;
     if (off == kOffCtrl8904) return ctrl8904_;
     if (off == kOffMboxCmd) return 0u;
@@ -219,71 +202,70 @@ uint32_t CasioJx670Companion::ReadWord(uint32_t addr) {
     if (off == kOffMboxResp2) return 0u;
     if (off == kOffVariantStrap) return kVariantStrap;
     if (uint32_t sv; socket_.TryReadWord(off, sv)) return sv;
-    if (off == kOffLatch1110) return reg_1110_;
     if (off == kOffRegA0DC) return reg_a0dc_;
     if (off == kOffStatus1010) return 0u;
-    if (off == kOffReg1054) return reg_1054_;
-    if (off == kOffLatch1118) return latch1118_;
-    if (off == kOffLatch130C) return latch130C_;
-    if (off == kOffAdcCtrl89C) return adc_ctrl_89C_;
+    if (uint32_t pv = 0; dock_pin_.Read(off, pv) == CasioCompanionSerialDockPin::Access::kHandled) return pv;
     if (uint32_t ev; eeprom_.TryReadWord(off, ev)) return ev;
-    if (uint32_t av; audio_.TryReadWord(off, av)) return av;
+    if (uint32_t ec = 0; eeprom_control_.Read(off, ec) == CasioCompanionEepromControl::Access::kHandled) return ec;
+    if (uint32_t av = 0; audio_.ReadWord(off, av) == CasioCompanionAudio::Access::kHandled) return av;
     if (uint32_t cv; codec_.TryReadWord(off, cv)) return cv;
-    if (off == kOffCtrlA0D4) return ctrl_a0d4_;
-    if (off == kOffClk8004) return clk8004_;
+    if (uint32_t cm = 0; comm_.Read(off, cm) == CasioCompanionCommMode::Access::kHandled) return cm;
     if (off == kOffCause8800) return 0u;
     /* touch.dll loc_F91958 @0xF91A82 (0x304 & 0x18 acquire cause), @0xF91A38
        (0x304 & 1 pen-event cause -> ACK path @0xF91A3C resets median index). */
     if (off == kOffPanelState904) return sib_regs_[1];
     /* ddi.dll sub_FC838C @0xFC8394 RMW read-back (companion 0x0900). */
     if (off == kOffSibRegsLo) return sib_regs_[0];
-    /* nk_main_kernel.exe @0x9F03C1C4 (lw 0x1C; &~8 after the 0x30 write @0x9F03C1C0). */
-    if (off == 0x001Cu)
-        return sys_ctrl_[(0x001Cu - kOffSysCtrlLo) / 4u].load(std::memory_order_acquire);
-    /* nk_main_kernel.exe sub_9F08EE0C case 30 @0x9F08F0C0/@0x9F08F0CC (lw 0x20; |=; sw). */
-    if (off == 0x0020u)
-        return sys_ctrl_[(0x0020u - kOffSysCtrlLo) / 4u].load(std::memory_order_acquire);
-    if (off == kOffIntMask0030 || off == kOffKeyChannel0014)
-        return sys_ctrl_[(off - kOffSysCtrlLo) / 4u].load(std::memory_order_acquire);
-    if (off == kOffIntStatus0004) return IntStatus();
+    if (uint32_t iv = 0; interrupts_.Read(off, RawSources(), iv) == CasioCompanionInterrupts::Access::kHandled)
+        return iv;
+    if (uint32_t gv = 0; a0c4_.Read(off, gv) == CasioCompanionA0c4Registers::Access::kHandled) return gv;
+    if (uint32_t cg = 0; gates_.Read(off, cg) == CasioCompanionClockGates::Access::kHandled) return cg;
+    if (uint32_t uv = 0; usb_.Read(off, uv) == CasioCompanionUsbControl::Access::kHandled) return uv;
     HaltUnsupportedAccess("EM-500 companion ReadWord", addr, 0);
 }
 
 void CasioJx670Companion::WriteByte(uint32_t addr, uint8_t value) {
+    if (siu_->Owns(addr)) {
+        siu_->WriteByte(addr, value);
+        return;
+    }
     const uint32_t off = addr - kBase;
     if (display_.TryWriteByte(off, value)) return;
-    if (modem_->TryWriteByte(off, value)) return;
     HaltUnsupportedAccess("EM-500 companion WriteByte", addr, value);
 }
 
 void CasioJx670Companion::WriteHalf(uint32_t addr, uint16_t value) {
+    if (siu_->Owns(addr)) {
+        siu_->WriteHalf(addr, value);
+        return;
+    }
     const uint32_t off = addr - kBase;
     if (display_.TryWriteHalf(off, value)) return;
-    if (keys_.TryWriteHalf(off, value)) return;
+    if (keys_.Write(off, value) == CasioCompanionKeys::Access::kHandled) return;
     if (off == kOffCtrl8904 && SetsOnly(value, kCtrl8904Written)) { ctrl8904_ = value; return; }
     /* mailbox cmd 0x8900 write (cdm.dll sub_EE15EC @0xEE1648, bit9 busy set);
        stored, not processed (no sub-CPU, S13), as WriteReg 0x8900. */
     if (off == kOffMboxCmd) { mbox_cmd_ = value; return; }
-    if (off == kOffClk8004 && SetsOnly(value, kClk8004Written)) { clk8004_ = value; return; }
     if (off == kOffIntCfg8404 && SetsOnly(value, intcfg8404_)) { intcfg8404_ = value; return; }
-    if (socket_.TryWriteHalf(off, value)) return;
-    if (modem_->TryWriteHalf(off, value)) return;
-    if (audio_.TryWriteHalf(off, value)) return;
-    if (off >= kOffSysCtrlLo && off <= kOffSysCtrlHi && (off & 3u) == 0u &&
-        WriteSysCtrl(off, value, 0xFFFF0000u)) {
-        return;
-    }
+    if (WriteLineUnit(comm_, off, value)) return;
+    if (latches_.WriteHalf(off, value) == CasioCompanionSerialLatches::Access::kHandled) return;
+    if (audio_.WriteHalf(off, value) == CasioCompanionAudio::Access::kHandled) return;
+    if (WriteLineUnit(interrupts_, off, value)) return;
     HaltUnsupportedAccess("EM-500 companion WriteHalf", addr, value);
 }
 
 void CasioJx670Companion::WriteWord(uint32_t addr, uint32_t value) {
+    if (siu_->Owns(addr)) {
+        siu_->WriteWord(addr, value);
+        return;
+    }
     const uint32_t off = addr - kBase;
     if (display_.TryWriteWord(off, value)) return;
-    if (modem_->TryWriteWord(off, value)) return;
     if (touch_.TryWriteWord(off, value)) return;
     if (eeprom_.TryWriteWord(off, value)) return;
-    if (audio_.TryWriteWord(off, value)) return;
+    if (audio_.WriteWord(off, value) == CasioCompanionAudio::Access::kHandled) return;
     if (socket_.TryWriteWord(off, value)) return;
+    if (latches_.WriteWord(off, value) == CasioCompanionSerialLatches::Access::kHandled) return;
     WriteReg(off, value);
 }
 
@@ -294,41 +276,13 @@ void CasioJx670Companion::WriteReg(uint32_t off, uint32_t value) {
             if (!SetsOnly(value, kCtrl8904Written)) break;
             ctrl8904_ = value;
             return;
-        case kOffLatch1110:
-            if (!SetsOnly(value, kLatch1110Written)) break;
-            reg_1110_ = value;
-            return;
-        case kOffReg1054:
-            if (!SetsOnly(value, kReg1054Written)) break;
-            reg_1054_ = value & ~kReg1054Status;
-            return;
         case kOffRegA0DC:
             if (value != kRegA0DCBoot && value != (reg_a0dc_ & ~kRegA0DCEnable)) break;
             reg_a0dc_ = value;
             return;
-        case kOffLatch1118:
-            if (!SetsOnly(value, kLatch1118Written)) break;
-            latch1118_ = value;
-            return;
-        case kOffLatch130C:
-            if (!SetsOnly(value, kLatch130CWritten)) break;
-            latch130C_ = value;
-            return;
-        case kOffAdcCtrl89C:
-            if (!SetsOnly(value, kAdcCtrl89CWritten)) break;
-            adc_ctrl_89C_ = value;
-            return;
-        case kOffClk8004:
-            if (!SetsOnly(value, kClk8004Written)) break;
-            clk8004_ = value;
-            return;
         /* nk_main_kernel.exe @0x9F033174/@0x9F0331B8 (sw of the folded 0x2C2/0x2C1),
            sub_9F03C104 @0x9F03C120, sub_9F03C140 @0x9F03C160 (0x301/0x300). */
         case kOffMboxCmd: mbox_cmd_ = value; return;
-        case kOffCtrlA0D4:
-            if (!SetsOnly(value, kCtrlA0D4Written)) break;
-            ctrl_a0d4_ = value;
-            return;
         case kOffCause8800:
             if (value != kCause8800Ack) break;
             return;
@@ -339,94 +293,80 @@ void CasioJx670Companion::WriteReg(uint32_t off, uint32_t value) {
             return;
         default: break;
     }
-    /* nk_main_kernel.exe sub_9F032B60: 0xA0C4/0xA0CC @0x9F032C84, 0xA0DC @0x9F032CEC,
-       0x1100-0x1130 @0x9F032C98, 0x0008 @0x9F032D24; 0x1300
-       @0x9F033828/@0x9F033854/@0x9F038970, 0x1338 @0x9F03383C/@0x9F03384C. */
-    if (off == 0xA00Cu) return;
-    if (off == 0x0008u ||
-        off == 0xA0C4u || off == 0xA0CCu ||
-        off == 0x1300u || off == 0x1338u ||
-        (off >= 0x1100u && off <= 0x1130u && (off & 3u) == 0u)) {
-        return;
+    if (off == kOffSocketA00C && value == 0u) return;
+    if (WriteLineUnit(comm_, off, value)) return;
+    if (WriteLineUnit(dock_pin_, off, value)) return;
+    if (WriteUnit(eeprom_control_, off, value)) return;
+    switch (a0c4_.Write(off, value)) {
+        case CasioCompanionA0c4Registers::Access::kNotMine:   break;
+        case CasioCompanionA0c4Registers::Access::kHandled:   return;
+        case CasioCompanionA0c4Registers::Access::kWarmReset:
+            emu_.Get<GuestCpuReset>().WarmReset();
+            return;
+        case CasioCompanionA0c4Registers::Access::kRejected:  HaltUnsupportedAccess("EM-500 companion A0C4 write", kBase + off, value);
     }
-    if (off >= kOffSysCtrlLo && off <= kOffSysCtrlHi && (off & 3u) == 0u &&
-        WriteSysCtrl(off, value, 0u)) {
-        return;
-    }
+    if (WriteUnit(gates_, off, value)) return;
+    if (WriteLineUnit(usb_, off, value)) return;
+    if (WriteLineUnit(interrupts_, off, value)) return;
     HaltUnsupportedAccess("EM-500 companion WriteWord", kBase + off, value);
-}
-
-bool CasioJx670Companion::WriteSysCtrl(uint32_t off, uint32_t value, uint32_t keep_mask) {
-    const uint32_t index = (off - kOffSysCtrlLo) / 4u;
-    if (!SetsOnly(value, kSysCtrlWritten[index])) return false;
-    std::atomic<uint32_t>& w = sys_ctrl_[index];
-    const uint32_t prev = w.load(std::memory_order_acquire);
-    w.store((prev & keep_mask) | (value & ~keep_mask), std::memory_order_release);
-    if (off == kOffIntMask0030 || off == kOffKeyChannel0014) UpdateIrqLine();
-    return true;
 }
 
 void CasioJx670Companion::UpdateIrqLine() {
     std::lock_guard<std::mutex> lk(irq_mtx_);
-    emu_.Get<Vr41xxGiu>().SetPinLevel(kCompanionGiuPin, IntStatus() != 0u);
+    emu_.Get<Vr41xxGiu>().SetPinLevel(kCompanionGiuPin, interrupts_.Line(RawSources()));
 }
 
 void CasioJx670Companion::SaveState(StateWriter& w) {
     w.Write("mbox_cmd", mbox_cmd_);
     w.Write("ctrl8904", ctrl8904_);
-    w.Write("ctrl_a0d4", ctrl_a0d4_);
-    w.Write("clk8004", clk8004_);
+    comm_.SaveState(w);
     keys_.SaveState(w);
     for (uint32_t v : sib_regs_) w.Write("sib_regs", v);
-    for (const std::atomic<uint32_t>& v : sys_ctrl_)
-        w.Write("sys_ctrl", v.load(std::memory_order_acquire));
-    w.Write("reg_1110", reg_1110_);
-    w.Write("reg_1054", reg_1054_);
+    interrupts_.SaveState(w);
+    a0c4_.SaveState(w);
+    gates_.SaveState(w);
+    usb_.SaveState(w);
+    dock_pin_.SaveState(w);
     w.Write("reg_a0dc", reg_a0dc_);
     socket_.SaveState(w);
     w.Write("intcfg8404", intcfg8404_);
     codec_.SaveState(w);
-    w.Write("latch1118", latch1118_);
-    w.Write("latch130C", latch130C_);
-    w.Write("adc_ctrl_89C", adc_ctrl_89C_);
     eeprom_.SaveState(w);
+    eeprom_control_.SaveState(w);
     audio_.SaveState(w);
     display_.SaveState(w);
-    modem_->SaveState(w);
+    latches_.SaveState(w);
+    siu_->SaveState(w);
     touch_.SaveState(w);
 }
 
 void CasioJx670Companion::RestoreState(StateReader& r) {
     r.Read("mbox_cmd", mbox_cmd_);
     r.Read("ctrl8904", ctrl8904_);
-    r.Read("ctrl_a0d4", ctrl_a0d4_);
-    r.Read("clk8004", clk8004_);
+    comm_.RestoreState(r);
     keys_.RestoreState(r);
     for (uint32_t& v : sib_regs_) r.Read("sib_regs", v);
-    for (std::atomic<uint32_t>& v : sys_ctrl_) {
-        uint32_t t = 0;
-        r.Read("sys_ctrl", t);
-        v.store(t, std::memory_order_release);
-    }
-    r.Read("reg_1110", reg_1110_);
-    r.Read("reg_1054", reg_1054_);
+    interrupts_.RestoreState(r);
+    a0c4_.RestoreState(r);
+    gates_.RestoreState(r);
+    usb_.RestoreState(r);
+    dock_pin_.RestoreState(r);
     r.Read("reg_a0dc", reg_a0dc_);
     socket_.RestoreState(r);
     r.Read("intcfg8404", intcfg8404_);
     codec_.RestoreState(r);
-    r.Read("latch1118", latch1118_);
-    r.Read("latch130C", latch130C_);
-    r.Read("adc_ctrl_89C", adc_ctrl_89C_);
     eeprom_.RestoreState(r);
+    eeprom_control_.RestoreState(r);
     audio_.RestoreState(r);
     display_.RestoreState(r);
-    modem_->RestoreState(r);
+    latches_.RestoreState(r);
+    siu_->RestoreState(r);
     touch_.RestoreState(r);
 }
 
 void CasioJx670Companion::PostRestore() {
     audio_.PostRestore();
-    modem_->PostRestore();
+    siu_->PostRestore();
     touch_.PostRestore();
     UpdateIrqLine();
 }

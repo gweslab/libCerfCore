@@ -16,9 +16,12 @@ public:
     static constexpr uint32_t kPagesPerBlock = 32u;
     static constexpr uint8_t  kErased        = 0xFFu;
 
-    virtual void ReadPage  (uint32_t page,  uint8_t* dst)       = 0;
-    virtual void WritePage (uint32_t page,  const uint8_t* src) = 0;
-    virtual void EraseBlock(uint32_t block)                     = 0;
+    virtual void ReadPage   (uint32_t page,  uint8_t* dst)        = 0;
+    virtual void ProgramPage(uint32_t page,  const uint8_t* data) = 0;
+    virtual void EraseBlock (uint32_t block)                      = 0;
+
+    virtual void SaveState(StateWriter&) {}
+    virtual void RestoreState(StateReader&) {}
 
 protected:
     ~SmallPageNandStore() = default;
@@ -30,6 +33,7 @@ struct SmallPageNandGeometry {
     const uint8_t* id;
     uint32_t       id_bytes;
     bool           sequential_row_read;
+    bool           spare_pointer_wraps;
 };
 
 class SmallPageNandFlash {
@@ -61,6 +65,7 @@ private:
 
     uint32_t PageCount() const { return geometry_.blocks * SmallPageNandStore::kPagesPerBlock; }
     uint32_t PointerColumn() const;
+    bool     SpareColumnWraps() const { return pointer_ == Pointer::C && geometry_.spare_pointer_wraps; }
     void     RequireWriteProtectLevel(const char* what) const;
     void     RequireWritesEnabled(const char* op, uint32_t value) const;
     void     ConsumeOneShotPointer();

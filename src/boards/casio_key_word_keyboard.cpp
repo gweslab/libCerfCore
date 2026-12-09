@@ -3,6 +3,7 @@
 #include <cerfcore/host/keyboard_input.h>
 #include <cerfcore/host/keyboard_map.h>
 #include <cerfcore/host/keyboard_router.h>
+#include "casio_j740/casio_j740_family_id.h"
 #include "casio_jx530/casio_jx530_family_id.h"
 #include "casio_jx670/casio_jx670_family_id.h"
 #include "casio_key_word.h"
@@ -20,7 +21,7 @@ public:
 
     bool ShouldRegister() override {
         const auto f = emu_.Get<BoardContext>().GetBoardFamilyId();
-        return f == BoardFamilyId::CasioJx670 || f == BoardFamilyId::CasioJx530;
+        return f == BoardFamilyId::CasioJx670 || f == BoardFamilyId::CasioJx530 || f == BoardFamilyId::CasioJ740;
     }
 
     void OnReady() override { emu_.Get<KeyboardRouter>().Register(this); }

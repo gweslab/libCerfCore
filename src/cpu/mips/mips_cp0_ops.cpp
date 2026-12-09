@@ -1,5 +1,7 @@
 #include "mips_cp0_ops.h"
 
+#include <bit>
+
 #include <cerfcore/boards/board_context.h>
 #include <cerfcore/core/cerf_emulator.h>
 #include <cerfcore/core/fatal.h>
@@ -35,6 +37,7 @@ void MipsCp0Ops::OnReady() {
     tlb_context_ = &engine.Get<cerfengine::MipsMmu>().TlbContext();
     tlb_         = &emu_.Get<MipsTlbModel>();
     config_      = &emu_.Get<MipsProcessorConfig>();
+    bridge.RegisterResetListener([this] { tlb_->ResetRandom(); });
     if (!config_->HasCounter()) return;
     clock_         = &emu_.Get<GuestCycleClock>();
     core_clock_    = &emu_.Get<MipsCoreClock>();
@@ -109,7 +112,18 @@ uint32_t MipsCp0Ops::CountNow() {
 
 uint32_t CERFENGINE_FASTCALL MipsCp0Ops::ReadRandom(void* ops) {
     MipsCp0Ops* self = static_cast<MipsCp0Ops*>(ops);
-    return self->tlb_->RandomIndex(self->cpu_state_);
+    return self->tlb_->RandomRegister(self->cpu_state_);
+}
+
+void CERFENGINE_FASTCALL MipsCp0Ops::WriteWired(void* ops, uint32_t value) {
+    MipsCp0Ops* self = static_cast<MipsCp0Ops*>(ops);
+    cerfengine::MipsCpuState& s = *self->cpu_state_;
+    const uint32_t wired = value & (std::bit_ceil(s.nb_tlb) - 1u);
+    if (wired >= s.nb_tlb) {
+        self->emu_.Get<Fatal>().Die("MipsCp0Ops: Wired %u is past the last TLB entry %u", wired, s.nb_tlb - 1u);
+    }
+    s.cp0_wired = wired;
+    self->tlb_->ResetRandom();
 }
 
 uint32_t CERFENGINE_FASTCALL MipsCp0Ops::ReadCount(void* ops) {

@@ -8,6 +8,7 @@
 #include "../../socs/vr4111/vr4111_id.h"
 #include "../../socs/vr4121/vr4121_id.h"
 #include "../../socs/vr4122/vr4122_id.h"
+#include "../../socs/vr4131/vr4131_id.h"
 #include "../vr5500/vr5500_id.h"
 #include <cerfcore/core/cerf_emulator.h>
 #include <cerfengine/mips/mips_cpu_state.h>
@@ -23,7 +24,8 @@ public:
     bool ShouldRegister() override {
         const std::string_view soc = emu_.Get<BoardContext>().GetSocId();
         return soc == SocId::Vr4101 || soc == SocId::Vr4102 || soc == SocId::Vr4111 ||
-               soc == SocId::Vr4121 || soc == SocId::Vr4122 || soc == SocId::Vr5500;
+               soc == SocId::Vr4121 || soc == SocId::Vr4122 || soc == SocId::Vr4131 ||
+               soc == SocId::Vr5500;
     }
 
     cerfengine::MipsExceptionHooks Hooks() override {

@@ -15,7 +15,7 @@ public:
     bool     Due();
     uint64_t NextCycle();
     uint64_t Take(uint64_t interval);
-    bool     SkipLost(uint64_t busy_end, uint64_t interval);
+    bool     Fits(uint64_t busy_end);
     uint64_t TicksToNext();
     void     SetTicksToNext(uint64_t ticks);
 

@@ -20,7 +20,6 @@
 #include <cerfcore/core/host_file_bytes.h>
 #include <cerfcore/core/log.h>
 #include <cerfcore/core/service.h>
-#include <cerfcore/cpu/emulated_memory.h>
 #include "../boards/page_table_builder.h"
 
 #include <cstdint>
@@ -223,18 +222,18 @@ bool GuestAdditionsInjector::Replace(const char* victim_name,
 
     const auto& primary_toc = xip_->toc;
     auto& pt  = emu_.Get<PageTableBuilder>();
-    auto& mem = emu_.Get<EmulatedMemory>();
+    auto& image = emu_.Get<GuestXipImage>();
     const E32RomLayout& L = *layout_;
 
     const uint32_t orig_e32_kva  = primary_toc.modules[victim_idx].ulE32Offset;
     const uint32_t orig_e32_pa   = pt.VaToPa(orig_e32_kva);
     const uint32_t orig_o32_kva  = primary_toc.modules[victim_idx].ulO32Offset;
     const uint32_t orig_o32_pa   = pt.VaToPa(orig_o32_kva);
-    const uint32_t orig_vbase    = mem.ReadWord(orig_e32_pa + L.off_vbase);
-    const uint16_t orig_imgflags = mem.ReadHalf(orig_e32_pa + L.off_imageflags);
-    const uint16_t orig_objcnt   = mem.ReadHalf(orig_e32_pa + L.off_objcnt);
-    const uint16_t orig_subsysmaj = mem.ReadHalf(orig_e32_pa + L.off_subsysmajor);
-    const uint16_t orig_subsysmin = mem.ReadHalf(orig_e32_pa + L.off_subsysminor);
+    const uint32_t orig_vbase    = image.ReadWord(orig_e32_pa + L.off_vbase);
+    const uint16_t orig_imgflags = image.ReadHalf(orig_e32_pa + L.off_imageflags);
+    const uint16_t orig_objcnt   = image.ReadHalf(orig_e32_pa + L.off_objcnt);
+    const uint16_t orig_subsysmaj = image.ReadHalf(orig_e32_pa + L.off_subsysmajor);
+    const uint16_t orig_subsysmin = image.ReadHalf(orig_e32_pa + L.off_subsysminor);
     if (orig_objcnt == 0) {
         LOG(GuestAdditions, "%s victim has zero sections\n", victim_name);
         emu_.Get<Fatal>().UserError("Guest Additions can't run on this ROM");
@@ -248,16 +247,16 @@ bool GuestAdditionsInjector::Replace(const char* victim_name,
         LOG(GuestAdditions, "  ORIG o32[%u] vsize=0x%05X rva=0x%05X psize=0x%05X "
                   "dataptr=0x%08X realaddr=0x%08X flags=0x%08X\n",
             i,
-            mem.ReadWord(off + kO32OffVsize),
-            mem.ReadWord(off + kO32OffRva),
-            mem.ReadWord(off + kO32OffPsize),
-            mem.ReadWord(off + kO32OffDataptr),
-            mem.ReadWord(off + kO32OffRealaddr),
-            mem.ReadWord(off + kO32OffFlags));
+            image.ReadWord(off + kO32OffVsize),
+            image.ReadWord(off + kO32OffRva),
+            image.ReadWord(off + kO32OffPsize),
+            image.ReadWord(off + kO32OffDataptr),
+            image.ReadWord(off + kO32OffRealaddr),
+            image.ReadWord(off + kO32OffFlags));
     }
 
-    const uint32_t code_realaddr0 = mem.ReadWord(orig_o32_pa + kO32OffRealaddr);
-    const uint32_t code_rva0      = mem.ReadWord(orig_o32_pa + kO32OffRva);
+    const uint32_t code_realaddr0 = image.ReadWord(orig_o32_pa + kO32OffRealaddr);
+    const uint32_t code_rva0      = image.ReadWord(orig_o32_pa + kO32OffRva);
     const uint32_t codebase       = code_realaddr0 - code_rva0;
 
     bool vbase_ok = false;
@@ -346,7 +345,6 @@ bool GuestAdditionsInjector::Replace(const char* victim_name,
     WriteO32Array(foot.data() + (o32_va - host_va), pe, dataptr, realaddr, flags);
     WriteSectionBytes(foot, pe, patched_bytes);
 
-    auto& image = emu_.Get<GuestXipImage>();
     image.Patch(host_pa, foot);
 
     const uint32_t entry_pa = pt.VaToPa(entry_kva);

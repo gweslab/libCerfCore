@@ -50,16 +50,6 @@ void UsbConnector::OnShutdown() {
     if (std::shared_ptr<UsbHost> host = Host()) host->Close();
 }
 
-void UsbConnector::PostRestore() {
-    gap_.PostRestore();
-    bool resume = false;
-    {
-        std::lock_guard<std::mutex> lk(mtx_);
-        resume = resume_link_;
-    }
-    if (resume) Link().Resume();
-}
-
 const UsbHostType* UsbConnector::FindType(const std::string& type_id) const {
     for (const UsbHostType& type : types_) {
         if (type.insertable.id == type_id) return &type;
@@ -149,14 +139,25 @@ void UsbConnector::Plug(const UsbHostType& type, const std::string& text) {
     ReportInserted();
 }
 
-void UsbConnector::Eject() {
+bool UsbConnector::CloseHost() {
     std::shared_ptr<UsbHost> old = Host();
-    if (!old) return;
+    if (!old) return false;
     old->Close();
+    return true;
+}
+
+void UsbConnector::Eject() {
+    if (!CloseHost()) return;
     {
         auto frozen = emu_.Get<EmulationFreeze>().WorkerSection();
         SetHost(nullptr);
     }
+    ReportEjected();
+}
+
+void UsbConnector::EjectFrozen() {
+    if (!CloseHost()) return;
+    SetHost(nullptr);
     ReportEjected();
 }
 
@@ -272,6 +273,8 @@ void UsbConnector::RestoreObjectState(StateReader& r) {
     if (current && current != host) ReportEjected();
     if (host && current != host) ReportInserted();
     if (failure.reason) Failed(failure.reason, failure.code, failure.subject);
+    gap_.PostRestore();
+    if (resume) Link().Resume();
 }
 
 }

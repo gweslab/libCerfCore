@@ -3,16 +3,18 @@
 #include <utility>
 
 #include <cerfcore/boards/board_context.h>
-#include <cerfcore/boot/rom_parser_service.h>
 #include <cerfcore/core/cerf_emulator.h>
 #include <cerfcore/core/log.h>
+#include "../boot/boot_mode.h"
 #include "../cpu/mips/mips_cp0_model.h"
 #include "../cpu/mips/mips_cp0_ops.h"
 #include "../cpu/mips/mips_exception_model.h"
+#include "../cpu/mips/mips_reserved_space.h"
 #include "../cpu/mips/mips_tlb_model.h"
 #include "../cpu/mips_processor_config.h"
 #include <cerfengine/mips/mips_cpu.h>
 #include <cerfengine/mips/mips_jit.h>
+#include <cerfengine/unmapped_windows.h>
 #include <cerfcore/state/state_stream.h>
 #include "../tracing/trace_manager.h"
 #include "guest_cycle_clock.h"
@@ -22,6 +24,12 @@ namespace cerfcore {
 REGISTER_SERVICE_AS(MipsEngineBridge, EngineBridge);
 
 namespace {
+
+uint32_t ColdPc(const ColdEntry& entry) {
+    if (entry.kind == ColdEntry::Kind::kKernelVirtual) return entry.address;
+    if (entry.kind == ColdEntry::Kind::kPhysical) return cerfengine::UnmappedWindows::kUncachedBase | entry.address;
+    return cerfengine::MipsExcVector::kReset;
+}
 
 template <typename F>
 constexpr void VisitCpuSection(cerfengine::MipsCpuState& s, F& field) {
@@ -111,6 +119,7 @@ void MipsEngineBridge::FillSetup(cerfengine::Setup& setup) {
     setup.mips.macc_dmacc         = cfg.HasMaccDmacc();
     setup.mips.madd16_dmadd16     = cfg.HasMadd16Dmadd16();
     setup.mips.vr41xx_power_modes = cfg.HasVr41xxPowerModes();
+    setup.mips.power_mode_sets_ie = cfg.PowerModeSetsIe();
     setup.mips.cop1_cop2_unusable = cfg.Cop1Cop2Unusable();
     setup.mips.device_ip_mask     = cfg.DeviceIpMask();
     setup.mips.phys_addr_mask     = cfg.PhysAddrMask();
@@ -125,13 +134,19 @@ void MipsEngineBridge::ColdBoot() {
     LOG(Jit, "MipsEngineBridge::ColdBoot: entry VA=0x%08X\n", cpu.State()->pc);
 }
 
+cerfengine::MipsBusAnswer MipsEngineBridge::MipsUnroutedAccess(uint32_t pa, cerfengine::MipsAccess acc) {
+    MipsReservedSpace* space = emu_.TryGet<MipsReservedSpace>();
+    return space != nullptr ? space->Answer(pa, acc) : cerfengine::MipsBusAnswer::kNone;
+}
+
 void MipsEngineBridge::MipsReset(cerfengine::MipsCpuState* st) {
     const MipsProcessorConfig& cfg = emu_.Get<MipsProcessorConfig>();
     st->cp0_prid       = cfg.Prid();
     st->nb_tlb         = cfg.TlbSize();
     st->tlb_in_use     = st->nb_tlb;
     st->min_page_shift = cfg.MinPageShift();
-    st->pc             = emu_.Get<RomParserService>().EntryVa();
+    st->pc             = ColdPc(emu_.Get<BootMode>().Entry());
+    emu_.Get<MipsTlbModel>().TlbReplaced();
     reset_listeners_.Call();
     post_reset_listeners_.Call();
 }
@@ -167,6 +182,7 @@ void MipsEngineBridge::RestoreCpuState(StateReader& r) {
     cerfengine::MipsJit& jit = Engine().Get<cerfengine::MipsJit>();
     StateReadField field(r);
     VisitCpuSection(*jit.CpuState(), field);
+    emu_.Get<MipsTlbModel>().TlbReplaced();
     emu_.Get<GuestCycleClock>().OnCyclesRestored();
     jit.OnStateRestored();
     emu_.Get<MipsCp0Ops>().OnCpuStateRestored();

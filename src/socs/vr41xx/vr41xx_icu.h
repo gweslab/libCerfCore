@@ -22,6 +22,7 @@ public:
     /* Called from peripheral threads. */
     virtual void SetSysint1Source(uint16_t bit, bool level) = 0;
     virtual void SetSysint2Source(uint16_t bit, bool level) = 0;
+    virtual void SetScuSource(bool level) = 0;
     virtual void SetGiuLow(uint16_t bits) = 0;
     virtual void SetGiuHigh(uint16_t bits) = 0;
     virtual void SetPiuSource(uint16_t bits) = 0;

@@ -24,10 +24,11 @@ constexpr char kGuestSleepingText[] = "Guest is in sleep mode";
 void GuestDeepSleep::OnReady() {
     boot_sleep_ = emu_.TryGet<BootSleep>();
     reset_      = &emu_.Get<GuestCpuReset>();
+    guest_      = &emu_.Get<EngineBridge>().Guest();
     reset_->RegisterResetListener([this](ResetLineKind) {
         if (!reset_->DeliveredResetWasResume()) idled_since_boot_ = false;
     });
-    emu_.Get<GuestCycleClock>().RegisterIdleListener([this] { OnGuestIdle(); });
+    emu_.Get<GuestCycleClock>().RegisterIdleEntryListener([this] { OnGuestIdle(); });
 }
 
 void GuestDeepSleep::RequireNoWakeShape(const char* shape) const {
@@ -220,6 +221,7 @@ void GuestDeepSleep::Resume() {
 }
 
 void GuestDeepSleep::OnGuestIdle() {
+    if (guest_->DeepSleep()) return;
     if (!idled_since_boot_) {
         idled_since_boot_ = true;
         LOG(SocReset, "[DEEPSLEEP] first guest idle since the boot reset\n");

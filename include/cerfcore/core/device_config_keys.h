@@ -22,6 +22,7 @@ inline constexpr char kCeDictionary[]          = "ce_dictionary";
 inline constexpr char kLumia800UserAreaErase[] = "lumia800_user_area_erase";
 inline constexpr char kLumia800Qcn[]           = "lumia800_qcn";
 inline constexpr char kVelo1RomUpgradeCard[]   = "velo1_rom_upgrade_card";
+inline constexpr char kBe300RestoreImage[]     = "be300_restore_image";
 inline constexpr char kRecovery[]              = "recovery";
 inline constexpr char kExtensions[]            = "extensions";
 inline constexpr char kStorage[]               = "storage";

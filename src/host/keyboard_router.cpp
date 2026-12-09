@@ -42,9 +42,11 @@ void KeyboardRouter::Route(uint8_t vk, bool key_up, bool stock) {
     if (!key_up) receiver = stock ? Stock() : Active();
     KeyboardInput* target;
     KeyboardInput* released = nullptr;
+    bool           flipped  = false;
     {
         std::lock_guard<std::mutex> lk(mtx_);
-        KeyboardInput*& owner = key_owner_[vk];
+        KeyboardInput*& owner    = key_owner_[vk];
+        const bool      was_held = owner != nullptr;
         if (key_up) {
             target = owner;
             owner  = nullptr;
@@ -53,7 +55,9 @@ void KeyboardRouter::Route(uint8_t vk, bool key_up, bool stock) {
             owner  = receiver;
             target = owner;
         }
+        flipped = (owner != nullptr) != was_held;
     }
+    if (flipped) Changed();
     auto& jobs = emu_.Get<DeferredJobs>();
     if (released) jobs.PostToGuestThread([released, vk] { released->OnHostKey(vk, true); });
     if (!target) return;

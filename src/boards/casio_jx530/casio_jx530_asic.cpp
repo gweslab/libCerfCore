@@ -35,6 +35,7 @@ void CasioJx530Asic::Reset() {
     {
         std::lock_guard<std::mutex> lk(lock_);
         std::fill(std::begin(word_reg_), std::end(word_reg_), 0u);
+        pwm_.PowerOn();
         charge_latch_ = 0u;
     }
     size_latch_.Reset();
@@ -118,9 +119,15 @@ uint32_t CasioJx530Asic::ReadWord(uint32_t addr) {
         if (!graphics_->ReadWord(off, value)) HaltUnsupportedAccess("ReadWord", addr, 0u);
         return value;
     }
+    std::lock_guard<std::mutex> lk(lock_);
+    uint32_t value = 0u;
+    switch (pwm_.Read(off, value)) {
+        case CasioCompanionPwm::Access::kHandled:  return value;
+        case CasioCompanionPwm::Access::kRejected: HaltUnsupportedAccess("ReadWord", addr, 0u);
+        case CasioCompanionPwm::Access::kNotMine:  break;
+    }
     const int i = WordIndex(off);
     if (i < 0 || FindReadable(off) == nullptr) HaltUnsupportedAccess("ReadWord", addr, 0u);
-    std::lock_guard<std::mutex> lk(lock_);
     return word_reg_[i];
 }
 
@@ -172,6 +179,14 @@ void CasioJx530Asic::WriteWord(uint32_t addr, uint32_t value) {
         if (!graphics_->WriteWord(off, value)) HaltUnsupportedAccess("WriteWord", addr, value);
         return;
     }
+    {
+        std::lock_guard<std::mutex> lk(lock_);
+        switch (pwm_.Write(off, value)) {
+            case CasioCompanionPwm::Access::kHandled:  return;
+            case CasioCompanionPwm::Access::kRejected: HaltUnsupportedAccess("WriteWord", addr, value);
+            case CasioCompanionPwm::Access::kNotMine:  break;
+        }
+    }
     const int i = WordIndex(off);
     if (i < 0) HaltUnsupportedAccess("WriteWord", addr, value);
     if (const ReadableWord* readable = FindReadable(off); readable != nullptr && (value & ~readable->writable) != 0u) {
@@ -193,6 +208,7 @@ void CasioJx530Asic::SaveState(StateWriter& w) {
     {
         std::lock_guard<std::mutex> lk(lock_);
         w.WriteBytes("word_reg", word_reg_, sizeof(word_reg_));
+        pwm_.SaveState(w);
         w.Write("charge_latch", charge_latch_);
         size_latch_.SaveState(w);
     }
@@ -206,6 +222,7 @@ void CasioJx530Asic::RestoreState(StateReader& r) {
     {
         std::lock_guard<std::mutex> lk(lock_);
         r.ReadBytes("word_reg", word_reg_, sizeof(word_reg_));
+        pwm_.RestoreState(r);
         r.Read("charge_latch", charge_latch_);
         size_latch_.RestoreState(r);
     }

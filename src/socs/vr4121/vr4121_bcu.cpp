@@ -3,7 +3,7 @@
 #include <cerfcore/core/cerf_emulator.h>
 #include <cerfcore/core/fatal.h>
 #include <cerfcore/execution/jit_runner.h>
-#include "vr4121_bcu_board.h"
+#include "../vr41xx/vr41xx_bcu_board.h"
 #include "vr4121_bcu_regs.h"
 #include "vr4121_clock_state.h"
 #include "vr4121_dram_decode.h"
@@ -40,7 +40,7 @@ constexpr RegWindowModel kModel = {
           OtherReset::kReset },
         {},
         { ReadKind::kStored, WriteKind::kStored, 0xF777u, 0x0000u, 0x0888u },
-        { ReadKind::kFatal, WriteKind::kClear, 0x0001u, 0x0000u, 0xFFFEu },
+        {},
         /* 0x0E BCURFCNTREG (UM 11.2.7): D13:0 BRF(13:0), "Number of DRAM refresh
            cycles (with TClock cycle)"; D15:14 RFU read 0. RTCRST column = BRF9; the
            After-reset row is "Value before reset is retained". */
@@ -65,31 +65,14 @@ constexpr RegWindowModel kModel = {
 constexpr uint32_t kOffSdramMode = 0x1Au;
 constexpr uint32_t kOffSdramCnt  = 0x1Eu;
 
-constexpr bool ExtRomcsDefined(uint16_t value) {
-    return ((value >> 12) & 0x3u) != 0x1u;
-}
-
-constexpr bool LtmodeDefined(uint16_t value) {
-    const uint16_t ltmode = static_cast<uint16_t>((value >> 4) & 0x7u);
-    return ltmode == 0x2u || ltmode == 0x3u;
-}
-
-constexpr bool SdramCntDefined(uint16_t value) {
-    const uint16_t trc  = static_cast<uint16_t>((value >> 8) & 0xFu);
-    const uint16_t tdal = static_cast<uint16_t>((value >> 4) & 0x7u);
-    const uint16_t trcd = static_cast<uint16_t>(value & 0x7u);
-    return trc >= 0x3u && trc <= 0x9u && tdal >= 0x2u && tdal <= 0x4u &&
-           trcd >= 0x2u && trcd <= 0x4u;
-}
-
 const char* RfuEncoding(uint32_t off, uint16_t value) {
-    if (off == kOffSdramMode && !LtmodeDefined(value)) {
+    if (off == kOffSdramMode && !vr41xx_bcu::LtmodeDefined(value)) {
         return "SDRAMMODEREG write with an RFU LTMODE";
     }
-    if (off == kOffSdramCnt && !SdramCntDefined(value)) {
+    if (off == kOffSdramCnt && !vr41xx_bcu::SdramCntDefined(value)) {
         return "SDRAMCNTREG write with an RFU TRC/TDAL/TRCD";
     }
-    if (off == vr4121_bcu::kOffCnt3 && !ExtRomcsDefined(value)) {
+    if (off == vr4121_bcu::kOffCnt3 && !vr41xx_bcu::ExtRomcsDefined(value)) {
         return "BCUCNTREG3 write with the RFU EXT_ROMCS encoding 01";
     }
     return vr41xx_bcu::SpeedWriteRfuEncoding(off, value);
@@ -146,8 +129,12 @@ public:
 
     void RestoreState(StateReader& r) override {
         Vr41xxBcuBase::RestoreState(r);
+        auto& board = emu_.Get<Vr41xxBcuBoard>();
+        const uint16_t cnt3 = StoredReg(kIdxCnt3);
+        if (board.DramWiring() && !board.Dbus32() && (cnt3 & kCnt3Dbus32Only) != Dbus32OnlyBitsAtLow())
+            r.Reject("Vr4121Bcu: BCUCNTREG3 0x%04X holds bits that DBUS32 low cannot set", cnt3);
         const std::string why = emu_.Get<Vr4121DramDecode>().Mismatch(
-            StoredReg(kIdxCnt1), StoredReg(kIdxCnt3), StoredReg(kIdxRamSize));
+            StoredReg(kIdxCnt1), cnt3, StoredReg(kIdxRamSize));
         if (!why.empty()) r.Reject("Vr4121Bcu: %s", why.c_str());
     }
 
@@ -158,7 +145,7 @@ protected:
 
     uint16_t ResetValue(uint32_t i, bool rtc) const override {
         const uint16_t reset = Vr41xxBcuBase::ResetValue(i, rtc);
-        const bool sdram = emu_.Get<Vr4121BcuBoard>().Sdram();
+        const bool sdram = emu_.Get<Vr41xxBcuBoard>().Sdram();
         if (i == kIdxCnt1) return sdram ? static_cast<uint16_t>(reset | kCnt1Dram64) : reset;
         if (i == kIdxCnt3) return sdram ? static_cast<uint16_t>(reset | kCnt3ExtDram64) : reset;
         if (i == kIdxRamSize) return RamSizeReset(rtc);
@@ -172,30 +159,38 @@ protected:
     }
 
     std::vector<Vr41xxBcuBootWrite> KernelEntryWrites() const override {
-        return emu_.Get<Vr4121BcuBoard>().KernelEntryWrites();
+        return emu_.Get<Vr41xxBcuBoard>().KernelEntryWrites();
     }
 
     const char* EncodingRejected(uint32_t off, uint16_t value) const override {
         return RfuEncoding(off, value);
     }
 
-    bool LcdSpaceSixteenBit() const override { return (StoredReg(kIdxCnt3) & kCnt3Lcd32) == 0u; }
+    bool BusSpaceSixteenBit() const override { return (StoredReg(kIdxCnt3) & kCnt3Lcd32) == 0u; }
 
 private:
     uint16_t RevIdReg(uint32_t addr) const {
-        const auto rev = emu_.Get<Vr4121BcuBoard>().Revision();
+        const auto rev = emu_.Get<Vr41xxBcuBoard>().Revision();
         if (!rev) HaltUnsupportedAccess("REVIDREG ReadHalf on a board with no stated revision", addr, 0u);
         return static_cast<uint16_t>(kRevIdVr4121 | (rev->major << kRevIdMajorShift) | rev->minor);
     }
 
+    uint16_t Dbus32OnlyBitsAtLow() const {
+        uint16_t bits = static_cast<uint16_t>(ResetValue(kIdxCnt3, true) & kCnt3Dbus32Only);
+        for (const Vr41xxBcuBootWrite& w : KernelEntryWrites()) {
+            if (w.offset == kOffCnt3) bits = static_cast<uint16_t>(w.value & kCnt3Dbus32Only);
+        }
+        return bits;
+    }
+
     uint16_t SettableCnt3(uint16_t value) const {
-        const auto wiring = emu_.Get<Vr4121BcuBoard>().DramWiring();
-        if (!wiring || wiring->dbus32) return value;
-        return static_cast<uint16_t>(value & ~kCnt3Dbus32Only);
+        auto& board = emu_.Get<Vr41xxBcuBoard>();
+        return vr41xx_bcu::Dbus32OnlyWrite(value, StoredReg(kIdxCnt3), kCnt3Dbus32Only,
+                                           !board.DramWiring() || board.Dbus32());
     }
 
     uint16_t RamSizeReset(bool rtc) const {
-        auto& board = emu_.Get<Vr4121BcuBoard>();
+        auto& board = emu_.Get<Vr41xxBcuBoard>();
         const auto wiring = board.DramWiring();
         if (!wiring) {
             for (const Vr41xxBcuBootWrite& w : board.KernelEntryWrites()) {
@@ -204,9 +199,10 @@ private:
             emu_.Get<Fatal>().Die("Vr4121Bcu: RAMSIZEREG reset depends on the DBUS32 strap, "
                                   "which this board does not declare");
         }
-        const bool sdram = board.Sdram();
-        const uint16_t note1 = wiring->dbus32 ? (sdram ? 3u : 1u) : (sdram ? 2u : 0u);
-        const uint16_t note2 = (wiring->dbus32 && !sdram)
+        const bool sdram  = board.Sdram();
+        const bool dbus32 = board.Dbus32();
+        const uint16_t note1 = dbus32 ? (sdram ? 3u : 1u) : (sdram ? 2u : 0u);
+        const uint16_t note2 = (dbus32 && !sdram)
             ? ((StoredReg(kIdxCnt3) & kCnt3ExtDram64) ? 3u : 1u) : note1;
         const uint16_t hi = rtc ? note1 : note2;
         return static_cast<uint16_t>((hi << 12) | (hi << 8) | (note1 << 4) | note1);

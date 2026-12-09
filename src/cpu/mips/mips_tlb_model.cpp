@@ -5,18 +5,14 @@
 
 namespace cerfcore {
 
-uint32_t MipsTlbModel::NextRandom(uint32_t first, uint32_t nb) {
-    if (nb == 1) {
-        return first;
-    }
-    uint32_t idx;
-    do {
-        lcg_seed_ = 1103515245u * lcg_seed_ + 12345u;
-        idx = (lcg_seed_ >> 16) % nb + first;
-    } while (idx == prev_random_idx_);
-    prev_random_idx_ = idx;
-    return idx;
+uint64_t MipsTlbModel::Executed() const { return clock_.Get().ExecutedCycles(); }
+
+uint32_t MipsTlbModel::CountDown(uint32_t lower, uint32_t upper) const {
+    const uint64_t span = static_cast<uint64_t>(upper - lower) + 1u;
+    return upper - static_cast<uint32_t>((Executed() - random_base_) % span);
 }
+
+void MipsTlbModel::ResetRandom() { random_base_ = Executed(); }
 
 void MipsTlbModel::FlushAll(cerfengine::MipsTlbContext& ctx) {
     ctx.InvalidateAddressSpace();
@@ -25,13 +21,14 @@ void MipsTlbModel::FlushAll(cerfengine::MipsTlbContext& ctx) {
 }
 
 void MipsTlbModel::SaveState(StateWriter& w) const {
-    w.Write("lcg_seed", lcg_seed_);
-    w.Write("prev_random_idx", prev_random_idx_);
+    const uint64_t elapsed = Executed() - random_base_;
+    w.Write("random_elapsed", elapsed);
 }
 
 void MipsTlbModel::RestoreState(StateReader& r) {
-    r.Read("lcg_seed", lcg_seed_);
-    r.Read("prev_random_idx", prev_random_idx_);
+    uint64_t elapsed = 0;
+    r.Read("random_elapsed", elapsed);
+    random_base_ = Executed() - elapsed;
 }
 
 }

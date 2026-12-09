@@ -1,7 +1,6 @@
 #include "../vr41xx/vr41xx_bcu_impl.h"
 
 #include "../vr41xx/vr41xx_clock_strap.h"
-#include "vr4111_bus_error.h"
 #include "vr4111_core_clock_model.h"
 
 #include <cstdint>
@@ -69,11 +68,6 @@ const char* SpeedEncodingRejected(uint16_t speed, uint16_t cnt1) {
     return nullptr;
 }
 
-/* UM 11.2.4 p269 BCUERRSTREG (0x0B00 000C): D0 BERRST R/W1C, D[15..1] Reserved R
-   "Write 0 to these bits.  0 is returned after a read." */
-constexpr uint32_t kErrStAddr     = 0x0B00000Cu;
-constexpr uint16_t kErrStReserved = 0xFFFEu;
-
 constexpr uint16_t kRevIdVr4111 = 0x2000u;
 
 constexpr uint16_t kDiv2b = 0x8000u;
@@ -98,34 +92,10 @@ public:
     using Vr41xxBcuBase::Vr41xxBcuBase;
 
     uint16_t ReadHalf(uint32_t addr) override {
-        if (addr == kErrStAddr) return emu_.Get<Vr4111BusError>().ReadStatus();
         if (addr - kModel.base == vr41xx_bcu::kOffRevId) return kRevIdVr4111;
         if (addr - kModel.base == vr41xx_bcu::kOffClkSpeed) return ClkSpeedReg();
         return Vr41xxBcuBase::ReadHalf(addr);
     }
-
-    void WriteHalf(uint32_t addr, uint16_t value) override {
-        if (addr != kErrStAddr) {
-            Vr41xxBcuBase::WriteHalf(addr, value);
-            return;
-        }
-        if (value & kErrStReserved) {
-            HaltUnsupportedAccess("WriteHalf sets a Reserved bit", addr, value);
-        }
-        emu_.Get<Vr4111BusError>().WriteStatus(value);
-    }
-
-    void SaveState(StateWriter& w) override {
-        Vr41xxBcuBase::SaveState(w);
-        emu_.Get<Vr4111BusError>().SaveState(w);
-    }
-
-    void RestoreState(StateReader& r) override {
-        Vr41xxBcuBase::RestoreState(r);
-        emu_.Get<Vr4111BusError>().RestoreState(r);
-    }
-
-    void PostRestore() override { emu_.Get<Vr4111BusError>().PostRestore(); }
 
 private:
     uint16_t ClkSpeedReg() const {

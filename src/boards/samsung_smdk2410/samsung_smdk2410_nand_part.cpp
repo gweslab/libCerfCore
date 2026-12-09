@@ -15,7 +15,7 @@ namespace {
 constexpr uint8_t kNandId[] = {0xECu, 0x76u};
 
 constexpr SmallPageNandGeometry kNandGeometry = {
-    4096u, 3u, kNandId, sizeof(kNandId), false,
+    4096u, 3u, kNandId, sizeof(kNandId), false, false,
 };
 
 class SamsungSmdk2410NandPart : public S3c2410NandPart {

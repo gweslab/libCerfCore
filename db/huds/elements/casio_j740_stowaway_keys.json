@@ -1,0 +1,93 @@
+{
+  "column": [
+    {
+      "row": [
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_1"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_2"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_3"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_4"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_5"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_6"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_7"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_8"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_9"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_0"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_OEM_MINUS"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_OEM_PLUS"] } },
+        { "grow": 3, "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_BACK"], "icon": "keyboard_backspace" } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_LAUNCH_MAIL"], "icon": "mail" } }
+      ]
+    },
+    {
+      "row": [
+        { "grow": 1.5, "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_TAB"], "icon": "keyboard_tab" } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_Q"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_W"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_E"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_R"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_T"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_Y"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_U"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_I"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_O"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_P"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_OEM_4"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_OEM_6"] } },
+        { "grow": 1.5, "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_OEM_5"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_LAUNCH_MEDIA_SELECT"], "icon": "contacts" } }
+      ]
+    },
+    {
+      "row": [
+        { "grow": 1.75, "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_CAPITAL"], "icon": "keyboard_capslock" } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_A"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_S"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_D"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_F"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_G"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_H"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_J"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_K"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_L"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_OEM_1"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_OEM_7"] } },
+        { "grow": 2.25, "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_RETURN"], "icon": "keyboard_return" } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_LAUNCH_APP1"], "icon": "calendar_month" } }
+      ]
+    },
+    {
+      "row": [
+        { "grow": 2.25, "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_LSHIFT"], "icon": "shift" } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_Z"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_X"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_C"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_V"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_B"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_N"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_M"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_OEM_COMMA"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_OEM_PERIOD"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_OEM_2"] } },
+        { "grow": 1.75, "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_RSHIFT"], "icon": "shift" } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_UP"], "icon": "arrow_upward" } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_LAUNCH_APP2"], "icon": "checklist" } }
+      ]
+    },
+    {
+      "row": [
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_CONTROL"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_F12"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_MENU"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_LWIN"] } },
+        { "grow": 4, "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_SPACE"], "icon": "space_bar" } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_OEM_3"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_BROWSER_HOME"], "icon": "home" } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_CONVERT"], "icon": "space_bar" } },
+        { "grow": 2, "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_DELETE"] } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_LEFT"], "icon": "arrow_back" } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_DOWN"], "icon": "arrow_downward" } },
+        { "button": { "keyboard": ["dock", "stowaway"], "keys": ["VK_RIGHT"], "icon": "arrow_forward" } }
+      ]
+    }
+  ]
+}

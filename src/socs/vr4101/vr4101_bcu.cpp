@@ -48,7 +48,7 @@ protected:
         return vr41xx_bcu::SpeedWriteRfuEncoding(off, value);
     }
 
-    bool LcdSpaceInverted() const override { return true; }
+    bool BusSpaceInverted() const override { return true; }
 
     void AfterStore(uint32_t i) override {
         if (i == kCntIndex) PublishRstout();

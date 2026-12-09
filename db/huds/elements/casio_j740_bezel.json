@@ -1,0 +1,11 @@
+{
+  "row": [
+    { "button": { "action": ["calendar"], "icon": "calendar_month" } },
+    { "button": { "action": ["contacts"], "icon": "contacts" } },
+    { "button": { "action": ["tasks"], "icon": "checklist" } },
+    { "button": { "action": ["notes"], "icon": "edit_note" } },
+    { "button": { "action": ["inbox"], "icon": "mail" } },
+    { "button": { "action": ["internet"], "icon": "language" } },
+    "bezel_settings"
+  ]
+}

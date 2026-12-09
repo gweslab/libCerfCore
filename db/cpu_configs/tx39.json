@@ -11,6 +11,7 @@
     "watch": false,
     "parity_registers": "absent",
     "vr41xx_power_modes": false,
+    "power_mode_sets_ie": false,
     "mips16": false,
     "mips16_syscall": false,
     "tx39_multiply_add": true,

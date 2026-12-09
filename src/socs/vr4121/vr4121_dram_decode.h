@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cerfcore/core/service.h>
+#include "../vr41xx/vr41xx_dram_chips.h"
 
 #include <cstdint>
 #include <string>
@@ -13,7 +14,6 @@ public:
     using Service::Service;
 
     bool ShouldRegister() override;
-    void OnReady() override;
 
     void Begin(uint16_t cnt1, uint16_t cnt3, uint16_t ramsize);
     void Check(uint16_t cnt1, uint16_t cnt3, uint16_t ramsize) const;
@@ -24,11 +24,7 @@ public:
     void        ApplyExpansionAccess(uint16_t cnt3) const;
 
 private:
-    struct Chip {
-        uint32_t bank  = 0;
-        uint32_t base  = 0;
-        uint32_t bytes = 0;
-    };
+    using Chip = Vr41xxDramChips::Chip;
 
     std::vector<Chip> ExpansionChips() const;
     static uint64_t Signature(uint16_t cnt1, uint16_t cnt3, uint16_t ramsize);
@@ -36,8 +32,7 @@ private:
     uint32_t BankCapacity(bool dbus32, uint32_t bank, uint16_t cnt1, uint16_t cnt3,
                           uint16_t ramsize, std::string& why) const;
 
-    std::vector<Chip> chips_;
-    uint64_t          signature_ = 0;
+    uint64_t signature_ = 0;
 };
 
 }

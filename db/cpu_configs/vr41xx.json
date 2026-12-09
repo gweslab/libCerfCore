@@ -11,6 +11,7 @@
     "watch": true,
     "parity_registers": "vr4100_compatible",
     "vr41xx_power_modes": true,
+    "power_mode_sets_ie": false,
     "mips16": false,
     "mips16_syscall": false,
     "tx39_multiply_add": false,

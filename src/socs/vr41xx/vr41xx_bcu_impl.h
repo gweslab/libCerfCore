@@ -2,6 +2,7 @@
 
 #include "vr41xx_bcu_boot_write.h"
 #include "vr41xx_bcu_regs.h"
+#include "vr41xx_bus_error.h"
 #include "../reg_window_impl.h"
 
 #include <cerfcore/core/fatal.h>
@@ -32,34 +33,64 @@ constexpr bool WritableAndWrite0Partition(const RegWindowModel& m, uint32_t off)
     return (r.wmask & r.fatal_on_set) == 0u && (r.wmask | r.fatal_on_set) == 0xFFFFu;
 }
 
-template <const std::string_view& Soc, const RegWindowModel& M>
+template <const std::string_view& Soc, const RegWindowModel& M,
+          uint32_t kBusSpaceBase = vr41xx_bcu::kLcdSpaceBase, uint32_t kBusSpaceEnd = vr41xx_bcu::kLcdSpaceEnd,
+          bool kBusSpaceInvertible = true, bool kBusErrorStatus = true>
 class Vr41xxBcuWindow : public RegWindowBase<Soc, M> {
     using Base = RegWindowBase<Soc, M>;
 
 public:
     using Base::Base;
 
+    uint16_t ReadHalf(uint32_t addr) override {
+        if constexpr (kBusErrorStatus) {
+            if (addr - M.base == vr41xx_bcu::kOffErrSt) return this->emu_.template Get<Vr41xxBusError>().ReadStatus();
+        }
+        return Base::ReadHalf(addr);
+    }
+
+    void SaveState(StateWriter& w) override {
+        Base::SaveState(w);
+        if constexpr (kBusErrorStatus) this->emu_.template Get<Vr41xxBusError>().SaveState(w);
+    }
+
+    void PostRestore() override {
+        Base::PostRestore();
+        if constexpr (kBusErrorStatus) this->emu_.template Get<Vr41xxBusError>().PostRestore();
+    }
+
     void OnReady() override {
         Base::OnReady();
-        dispatcher_   = &this->emu_.template Get<PeripheralDispatcher>();
-        lcd_space_id_ = dispatcher_->InstallDataInversion(vr41xx_bcu::kLcdSpaceBase, vr41xx_bcu::kLcdSpaceEnd);
-        lcd_port_     = dispatcher_->InstallHalfwordPort(vr41xx_bcu::kLcdSpaceBase, vr41xx_bcu::kLcdSpaceEnd,
-                                                         LcdSpaceSixteenBit());
-        UpdateLcdSpace();
+        dispatcher_ = &this->emu_.template Get<PeripheralDispatcher>();
+        if constexpr (kBusSpaceInvertible) {
+            bus_inversion_ = dispatcher_->InstallDataInversion(kBusSpaceBase, kBusSpaceEnd);
+        }
+        bus_port_ = dispatcher_->InstallHalfwordPort(kBusSpaceBase, kBusSpaceEnd, BusSpaceSixteenBit());
+        UpdateBusSpace();
     }
 
     void WriteHalf(uint32_t addr, uint16_t value) override {
         const uint32_t off = addr - M.base;
+        if constexpr (kBusErrorStatus) {
+            if (off == vr41xx_bcu::kOffErrSt) {
+                if ((value & ~vr41xx_bcu::kErrStBerrst) != 0u) {
+                    this->HaltUnsupportedAccess("BCUERRSTREG write sets a reserved bit", addr, value);
+                }
+                this->emu_.template Get<Vr41xxBusError>().WriteStatus(value);
+                return;
+            }
+        }
         if (const char* why = EncodingRejected(off, value)) {
             this->HaltUnsupportedAccess(why, addr, value);
         }
         Base::WriteHalf(addr, value);
-        UpdateLcdSpace();
+        UpdateBusSpace();
     }
 
     void RestoreState(StateReader& r) override {
         Base::RestoreState(r);
-        UpdateLcdSpace();
+        if constexpr (kBusErrorStatus) this->emu_.template Get<Vr41xxBusError>().RestoreState(r);
+        UpdateBusSpace();
     }
 
 protected:
@@ -74,20 +105,20 @@ protected:
         return nullptr;
     }
 
-    virtual bool LcdSpaceInverted() const = 0;
-    virtual bool LcdSpaceSixteenBit() const { return true; }
+    virtual bool BusSpaceInverted() const { return false; }
+    virtual bool BusSpaceSixteenBit() const { return true; }
 
-    void AfterReset() override { UpdateLcdSpace(); }
+    void AfterReset() override { UpdateBusSpace(); }
 
-    void UpdateLcdSpace() {
-        dispatcher_->SetDataInversion(lcd_space_id_, LcdSpaceInverted());
-        dispatcher_->SetHalfwordPort(lcd_port_, LcdSpaceSixteenBit());
+    void UpdateBusSpace() {
+        if constexpr (kBusSpaceInvertible) dispatcher_->SetDataInversion(bus_inversion_, BusSpaceInverted());
+        dispatcher_->SetHalfwordPort(bus_port_, BusSpaceSixteenBit());
     }
 
 private:
-    PeripheralDispatcher*                 dispatcher_   = nullptr;
-    PeripheralDispatcher::DataInversionId lcd_space_id_ = 0u;
-    PeripheralDispatcher::HalfwordPortId  lcd_port_     = 0u;
+    PeripheralDispatcher*                 dispatcher_    = nullptr;
+    PeripheralDispatcher::DataInversionId bus_inversion_ = 0u;
+    PeripheralDispatcher::HalfwordPortId  bus_port_      = 0u;
 };
 
 template <const std::string_view& Soc, const RegWindowModel& M>
@@ -113,20 +144,20 @@ public:
     void OnReady() override {
         Base::OnReady();
         ApplyEntryWrites();
-        this->UpdateLcdSpace();
+        this->UpdateBusSpace();
     }
 
 protected:
     virtual std::vector<Vr41xxBcuBootWrite> KernelEntryWrites() const { return {}; }
 
-    bool LcdSpaceInverted() const override {
+    bool BusSpaceInverted() const override {
         return (this->StoredReg(kCnt1Slot) & vr41xx_bcu::kCnt1IsamLcd) == 0u &&
                (this->StoredReg(kCnt2Slot) & vr41xx_bcu::kCnt2Gmode) == 0u;
     }
 
     void AfterReset() override {
         ApplyEntryWrites();
-        this->UpdateLcdSpace();
+        this->UpdateBusSpace();
     }
 
 private:

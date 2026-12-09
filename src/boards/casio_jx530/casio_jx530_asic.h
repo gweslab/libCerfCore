@@ -3,6 +3,7 @@
 #include <cerfcore/peripherals/peripheral_base.h>
 
 #include "../../lcd/display_size_latch.h"
+#include "../../peripherals/casio_companion_pwm/casio_companion_pwm.h"
 
 #include <cstdint>
 #include <mutex>
@@ -54,7 +55,6 @@ private:
 
     static constexpr uint32_t kWordOffsets[] = {
         0x0900u, 0x0904u, 0x0908u, 0x090Cu, 0x0910u,
-        0x0980u, 0x0984u, 0x0988u, 0x098Cu, 0x0994u, 0x0998u, 0x099Cu,
         0x1100u, 0x1104u, 0x1108u, 0x110Cu, 0x1110u, 0x1114u,
         0x1184u, 0x118Cu, 0x1190u, 0x1194u, 0x1198u, 0x119Cu,
     };
@@ -63,7 +63,7 @@ private:
         uint32_t writable;
     };
     static constexpr ReadableWord kReadableWords[] = {
-        {0x0900u, 0x07FFu}, {0x0904u, 0x007Fu}, {0x0994u, 0x0001u}, {0x1110u, 0x0001u}, {0x1198u, 0x0003u},
+        {0x0900u, 0x07FFu}, {0x0904u, 0x007Fu}, {0x1110u, 0x0001u}, {0x1198u, 0x0003u},
     };
     static constexpr uint32_t kHalfWriteOffsets[] = {0x1104u};
     static constexpr uint32_t kWordCount          = sizeof(kWordOffsets) / sizeof(kWordOffsets[0]);
@@ -87,6 +87,7 @@ private:
 
     mutable std::mutex    lock_;
     uint32_t              word_reg_[kWordCount] = {};
+    CasioCompanionPwm     pwm_;
     uint16_t              charge_latch_         = 0;
     std::vector<uint8_t>  vram_;
     CasioJx530Audio*      audio_                = nullptr;

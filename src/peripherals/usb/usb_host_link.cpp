@@ -15,6 +15,7 @@ namespace {
 
 using Request = UsbDevice::SetupPacket;
 
+constexpr int64_t  kAttachDebounceNs  = 100'000'000;
 constexpr int64_t  kResetRecoveryNs   = 10'000'000;
 constexpr int64_t  kRequestTimeoutNs  = 5'000'000'000;
 constexpr int64_t  kSuspendIdleNs     = 3'000'000;
@@ -60,6 +61,9 @@ UsbHostLink::UsbHostLink(CerfEmulator& emu, UsbDevicePort& port, UsbHostLinkClie
 void UsbHostLink::Attach() {
     jobs_     = &emu_.Get<DeferredJobs>();
     clock_    = &emu_.Get<GuestCycleClock>();
+    attach_   = clock_->Add([this] {
+        if (step_ == Step::kAttach) StartReset();
+    });
     recovery_ = clock_->Add([this] {
         if (step_ == Step::kRecovery) step_ = Step::kDevice;
         Run();
@@ -91,6 +95,7 @@ void UsbHostLink::Disconnect(bool open) {
 
 void UsbHostLink::Resume() {
     jobs_->PostToGuestThread([this] {
+        if (step_ == Step::kAttach) clock_->Arm(attach_, clock_->CycleAfterNs(kAttachDebounceNs));
         if (step_ == Step::kRecovery) clock_->Arm(recovery_, clock_->CycleAfterNs(kResetRecoveryNs));
         if (internal_open_) clock_->Arm(timeout_, clock_->CycleAfterNs(kRequestTimeoutNs));
         Run();
@@ -124,17 +129,25 @@ void UsbHostLink::RunOnce() {
     const bool pulled = connected_ && device_pulled;
     if (pulled != pulled_up_) {
         pulled_up_ = pulled;
+        LOG(UsbOtg, "[USBHOST] device %s\n", pulled ? "attached" : "detached");
         if (pulled) {
             configuration_ = 0u;
             alternates_.fill(0u);
             attempt_       = 0u;
-            StartReset();
+            BeginAttach();
         } else {
             Lose();
         }
     }
     if (step_ != Step::kReady && !Enumerate()) return;
     RunPending();
+}
+
+void UsbHostLink::BeginAttach() {
+    clock_->Disarm(timeout_);
+    internal_open_ = false;
+    step_          = Step::kAttach;
+    clock_->Arm(attach_, clock_->CycleAfterNs(kAttachDebounceNs));
 }
 
 void UsbHostLink::StartReset() {
@@ -146,6 +159,7 @@ void UsbHostLink::StartReset() {
 }
 
 void UsbHostLink::Lose() {
+    clock_->Disarm(attach_);
     clock_->Disarm(recovery_);
     clock_->Disarm(timeout_);
     attempt_       = 0u;

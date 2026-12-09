@@ -14,16 +14,37 @@ SerialEndpointPort::SerialEndpointPort(SerialLine& line, SerialLineTimer& timer,
 
 SerialEndpointPort::~SerialEndpointPort() = default;
 
-void SerialEndpointPort::AttachCradle(CerfEmulator& emu, ObjectIdentity identity) {
-    cradle_   = std::make_unique<SerialCradle>(emu, line_, std::move(identity));
+void SerialEndpointPort::AttachCradle(CerfEmulator& emu, ObjectIdentity identity, SerialCradleMount mount) {
+    cradle_   = std::make_unique<SerialCradle>(emu, *this, std::move(identity), mount);
     activity_ = cradle_.get();
-    emu.Get<MachineObjectTree>().Add(cradle_.get());
+    if (mount == SerialCradleMount::kMachine) emu.Get<MachineObjectTree>().Add(cradle_.get());
 }
 
-MachineObject* SerialEndpointPort::CradleObject() const { return cradle_.get(); }
+SerialCradle* SerialEndpointPort::Cradle() const { return cradle_.get(); }
 
 void SerialEndpointPort::OnShutdown() {
     if (cradle_) cradle_->OnShutdown();
+}
+
+void SerialEndpointPort::Connect(SerialEndpoint& ep, SerialPlugCause cause) {
+    ep.BindUart(line_);
+    if (cause == SerialPlugCause::kLive) ep.OnOpen();
+    line_.SetEndpoint(&ep);
+}
+
+void SerialEndpointPort::Disconnect(SerialEndpoint& ep, SerialPlugCause cause) {
+    bool attached = false;
+    {
+        std::lock_guard<std::recursive_mutex> lk(mu_);
+        attached = endpoint_ == &ep;
+    }
+    if (attached) line_.SetEndpoint(nullptr);
+    if (cause == SerialPlugCause::kLive) {
+        ep.OnClose();
+        return;
+    }
+    ep.StopHostIo();
+    ep.UnbindUart();
 }
 
 void SerialEndpointPort::SetEndpoint(SerialEndpoint* ep) {
@@ -36,7 +57,7 @@ void SerialEndpointPort::SetEndpoint(SerialEndpoint* ep) {
 
 void SerialEndpointPort::NotifyControlLines() {
     std::lock_guard<std::recursive_mutex> lk(mu_);
-    if (endpoint_ == nullptr) return;
+    if (endpoint_ == nullptr || lines_held_) return;
     const SerialControlLines lines = control_();
     if (!lines_known_ || lines.dtr != sent_dtr_ || lines.rts != sent_rts_) {
         lines_known_ = true;
@@ -105,7 +126,12 @@ void SerialEndpointPort::SaveCradleState(StateWriter& w) {
 }
 
 void SerialEndpointPort::RestoreCradleState(StateReader& r) {
-    if (cradle_) cradle_->RestoreCradleState(r);
+    if (!cradle_) return;
+    {
+        std::lock_guard<std::recursive_mutex> lk(mu_);
+        lines_held_ = true;
+    }
+    cradle_->RestoreCradleState(r);
 }
 
 void SerialEndpointPort::SaveEndpointState(StateWriter& w) const {
@@ -121,6 +147,7 @@ void SerialEndpointPort::RestoreEndpointState(StateReader& r) {
 
 void SerialEndpointPort::PostRestore() {
     std::lock_guard<std::recursive_mutex> lk(mu_);
+    lines_held_  = false;
     lines_known_ = false;
     NotifyControlLines();
     if (endpoint_ != nullptr) endpoint_->PostRestore();

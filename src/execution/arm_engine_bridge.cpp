@@ -1,6 +1,7 @@
 #include "engine_bridge.h"
 
 #include <cerfcore/boards/board_context.h>
+#include "../boards/page_table_builder.h"
 #include "../boot/boot_mode.h"
 #include <cerfcore/core/cerf_emulator.h>
 #include <cerfcore/core/log.h>
@@ -22,6 +23,9 @@
 namespace cerfcore {
 
 namespace {
+
+constexpr uint32_t kResetVectorPa = 0x00000000u;
+constexpr uint32_t kThumbEntryBit = 1u;
 
 template <typename F>
 constexpr void VisitCpuHead(cerfengine::ArmCpuState& s, F& field) {
@@ -230,14 +234,29 @@ protected:
     }
 
     void ColdBoot() override {
-        BootMode&      boot       = emu_.Get<BootMode>();
-        const uint32_t cold_entry = boot.ColdEntryPa();
-        const uint32_t cold_stack = boot.ColdStackPa();
-        cerfengine::ArmCpu&        cpu        = Engine().Get<cerfengine::ArmCpu>();
-        cpu.SetInitialStackPointer(cold_stack);
-        cpu.RaiseResetException(cold_entry, boot.ColdEntryThumb());
+        const ColdEntry entry = emu_.Get<BootMode>().Entry();
+        uint32_t        pa    = kResetVectorPa;
+        uint32_t        sp    = 0;
+        bool            thumb = false;
+        switch (entry.kind) {
+            case ColdEntry::Kind::kResetVector: break;
+            case ColdEntry::Kind::kPhysical:
+                pa = entry.address;
+                sp = entry.stack_pa;
+                break;
+            case ColdEntry::Kind::kKernelVirtual: {
+                const PageTableBuilder& ptb = emu_.Get<PageTableBuilder>();
+                pa    = ptb.VaToPa(entry.address & ~kThumbEntryBit);
+                thumb = (entry.address & kThumbEntryBit) != 0u;
+                sp    = ptb.InitStackTopPa();
+                break;
+            }
+        }
+        cerfengine::ArmCpu& cpu = Engine().Get<cerfengine::ArmCpu>();
+        cpu.SetInitialStackPointer(sp);
+        cpu.RaiseResetException(pa, thumb);
         LOG(Jit, "ArmEngineBridge::ColdBoot: cold entry PA 0x%08X (%s), cold stack PA 0x%08X\n",
-            cold_entry, boot.ColdEntryThumb() ? "Thumb" : "ARM", cold_stack);
+            pa, thumb ? "Thumb" : "ARM", sp);
     }
 
 private:

@@ -1,0 +1,7 @@
+{
+  "id": "be300_restore_image",
+  "name": "Restore Image",
+  "board_family_ids": ["casio_j740"],
+  "formats": ["bin"],
+  "optional_for_storage_ids": ["nand"]
+}

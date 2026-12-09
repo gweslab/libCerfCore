@@ -2,7 +2,7 @@
 
 #include <cerfcore/core/service.h>
 #include <cerfcore/host/machine_storage.h>
-#include <cerfcore/platform/host_file.h>
+#include "storage_image_file.h"
 
 #include <cstdint>
 #include <map>
@@ -16,7 +16,7 @@ class StateWriter;
 
 class NorFlashStore : public Service, public MachineStorage {
 public:
-    using Service::Service;
+    explicit NorFlashStore(CerfEmulator& emu);
 
     bool ShouldRegister() override;
     void OnReady() override;
@@ -47,7 +47,7 @@ private:
     void Load(uint8_t* array, uint32_t size);
     void SetOverlayActive(uint32_t offset, OverlayByte& entry, bool active);
 
-    host_platform::HostFile         file_;
+    StorageImageFile                storage_;
     uint32_t                        pa_base_ = 0;
     uint8_t*                        array_   = nullptr;
     uint32_t                        size_    = 0;

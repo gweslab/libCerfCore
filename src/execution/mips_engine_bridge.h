@@ -28,6 +28,7 @@ public:
 
     cerfengine::MipsCp0Decision MipsCp0(uint32_t rd) override;
     void                        MipsReset(cerfengine::MipsCpuState* st) override;
+    cerfengine::MipsBusAnswer   MipsUnroutedAccess(uint32_t pa, cerfengine::MipsAccess acc) override;
 
 protected:
     void FillSetup(cerfengine::Setup& setup) override;
