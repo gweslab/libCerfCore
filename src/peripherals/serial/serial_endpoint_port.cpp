@@ -15,7 +15,7 @@ SerialEndpointPort::SerialEndpointPort(SerialLine& line, SerialLineTimer& timer,
 SerialEndpointPort::~SerialEndpointPort() = default;
 
 void SerialEndpointPort::AttachCradle(CerfEmulator& emu, ObjectIdentity identity, SerialCradleMount mount) {
-    cradle_   = std::make_unique<SerialCradle>(emu, *this, std::move(identity), mount);
+    cradle_   = std::make_unique<SerialCradle>(emu, *this, std::move(identity));
     activity_ = cradle_.get();
     if (mount == SerialCradleMount::kMachine) emu.Get<MachineObjectTree>().Add(cradle_.get());
 }

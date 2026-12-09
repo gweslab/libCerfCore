@@ -26,9 +26,8 @@ constexpr char kStowawayName[] = "Stowaway Keyboard";
 
 }
 
-SerialCradle::SerialCradle(CerfEmulator& emu, SerialEndpointPort& port, ObjectIdentity identity,
-                           SerialCradleMount mount)
-    : emu_(emu), port_(port), identity_(std::move(identity)), mount_(mount), keyboard_(emu) {}
+SerialCradle::SerialCradle(CerfEmulator& emu, SerialEndpointPort& port, ObjectIdentity identity)
+    : emu_(emu), port_(port), identity_(std::move(identity)), keyboard_(emu) {}
 
 SerialCradle::~SerialCradle() = default;
 
@@ -214,13 +213,11 @@ std::optional<InsertedItem> SerialCradle::Inserted() const {
 }
 
 std::vector<InsertableType> SerialCradle::Accepted() const {
-    std::vector<InsertableType> types{
+    return {
         InsertableType{kModemId, kModemName, {InsertCommand{"insert", {}}}},
         InsertableType{kForwardId, kForwardName, emu_.Get<SerialLinkCommands>().Commands()},
+        InsertableType{kStowawayId, kStowawayName, {InsertCommand{"insert", {}}}},
     };
-    if (mount_ == SerialCradleMount::kMachine)
-        types.push_back(InsertableType{kStowawayId, kStowawayName, {InsertCommand{"insert", {}}}});
-    return types;
 }
 
 void SerialCradle::InsertAccepted(const std::string& type_id, const std::string& command_id,

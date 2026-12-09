@@ -4,9 +4,7 @@
 #include "../../peripherals/nec_upd89041/nec_upd89041_usb_control.h"
 #include "../../peripherals/serial/serial_cradle.h"
 #include "../../peripherals/serial/serial_endpoint_port.h"
-#include "../../peripherals/targus_stowaway/stowaway_keyboard.h"
 #include "../../peripherals/usb/usb_connector.h"
-#include "../../peripherals/usb/usbip_host.h"
 #include "casio_j740_family_id.h"
 #include <cerfcore/boards/board_context.h>
 #include <cerfcore/core/cerf_emulator.h>
@@ -37,21 +35,18 @@ constexpr char     kSerialDockId[]   = "serial_dock";
 constexpr char     kSerialDockName[] = "Serial dock";
 constexpr char     kUsbCradleId[]    = "usb_cradle";
 constexpr char     kUsbCradleName[]  = "USB cradle";
-constexpr char     kStowawayId[]     = "stowaway";
-constexpr char     kStowawayName[]   = "Stowaway Keyboard";
 constexpr char     kInsert[]         = "insert";
 constexpr uint32_t kSerialDockSocket = 0x08u;
 constexpr uint32_t kUsbCradleSocket  = 0x0Cu;
 constexpr uint32_t kDockCarrierPin   = 4u;
 
-enum class Dock : uint8_t { kNone, kSerial, kUsb, kStowaway };
+enum class Dock : uint8_t { kNone, kSerial, kUsb };
 
 uint32_t DockSocket(Dock dock) {
     switch (dock) {
-        case Dock::kSerial:   return kSerialDockSocket;
-        case Dock::kStowaway: return kSerialDockSocket;
-        case Dock::kUsb:      return kUsbCradleSocket;
-        case Dock::kNone:     break;
+        case Dock::kSerial: return kSerialDockSocket;
+        case Dock::kUsb:    return kUsbCradleSocket;
+        case Dock::kNone:   break;
     }
     return CasioCompanionCommMode::kNoDockSocket;
 }
@@ -61,9 +56,7 @@ public:
     explicit CasioJ740Dock(CerfEmulator& emu)
         : NecUpd89041SerialDockBoard(emu),
           usb_(emu, ObjectIdentity{kUsbPortId, kUsbPortName},
-               [this]() -> UsbDevicePort& { return emu_.Get<NecUpd89041UsbControl>().DevicePort(); },
-               {UsbIpHost::Type(emu)}),
-          keyboard_(emu) {}
+               [this]() -> UsbDevicePort& { return emu_.Get<NecUpd89041UsbControl>().DevicePort(); }) {}
 
     bool ShouldRegister() override {
         return emu_.Get<BoardContext>().GetBoardFamilyId() == BoardFamilyId::CasioJ740;
@@ -77,14 +70,8 @@ public:
 
     void OnShutdown() override {
         usb_.OnShutdown();
-        bool leaving = false;
-        {
-            std::lock_guard<std::mutex> lk(mtx_);
-            shut_down_ = true;
-            leaving    = dock_ == Dock::kStowaway;
-            if (leaving) keyboard_.Unplug(*line_, SerialPlugCause::kLive);
-        }
-        if (leaving) emu_.Get<MachineObjectTree>().Remove(&keyboard_);
+        std::lock_guard<std::mutex> lk(mtx_);
+        shut_down_ = true;
     }
 
     std::string       ObjectId() const override { return kDockId; }
@@ -96,33 +83,30 @@ public:
     }
 
     void AttachSerialLine(SerialEndpointPort& port) override {
-        line_   = &port;
         serial_ = port.Cradle();
     }
 
     std::optional<InsertedItem> Inserted() const override {
         switch (Current()) {
-            case Dock::kSerial:   return InsertedItem{kSerialDockId, kSerialDockName, NoCardFacts{}};
-            case Dock::kUsb:      return InsertedItem{kUsbCradleId, kUsbCradleName, NoCardFacts{}};
-            case Dock::kStowaway: return InsertedItem{kStowawayId, kStowawayName, NoCardFacts{}};
-            case Dock::kNone:     break;
+            case Dock::kSerial: return InsertedItem{kSerialDockId, kSerialDockName, NoCardFacts{}};
+            case Dock::kUsb:    return InsertedItem{kUsbCradleId, kUsbCradleName, NoCardFacts{}};
+            case Dock::kNone:   break;
         }
         return std::nullopt;
     }
 
     std::vector<InsertableType> Accepted() const override {
         return {InsertableType{kSerialDockId, kSerialDockName, {InsertCommand{kInsert, {}}}},
-                InsertableType{kUsbCradleId, kUsbCradleName, {InsertCommand{kInsert, {}}}},
-                InsertableType{kStowawayId, kStowawayName, {InsertCommand{kInsert, {}}}}};
+                InsertableType{kUsbCradleId, kUsbCradleName, {InsertCommand{kInsert, {}}}}};
     }
 
     void Eject() override { Replug(Dock::kNone); }
 
-    void SaveDock(StateWriter& w) const override { w.Write<uint8_t>("dock_kind", static_cast<uint8_t>(Current())); }
+    void SaveDock(StateWriter& w) const override { w.Write<uint8_t>("dock_type", static_cast<uint8_t>(Current())); }
 
     void RestoreDock(StateReader& r) override {
         uint8_t kind = 0u;
-        r.Read("dock_kind", kind);
+        r.Read("dock_type", kind);
         const Dock next = static_cast<Dock>(kind);
         if (const std::optional<Dock> before = ChangeFrozen(next, SerialPlugCause::kRestore))
             Announce(*before, next);
@@ -132,7 +116,6 @@ protected:
     void InsertAccepted(const std::string& type_id, const std::string&, const std::string&) override {
         if (type_id == kSerialDockId) Replug(Dock::kSerial);
         if (type_id == kUsbCradleId) Replug(Dock::kUsb);
-        if (type_id == kStowawayId) Replug(Dock::kStowaway);
     }
 
 private:
@@ -144,7 +127,6 @@ private:
     MachineObject* Child(Dock dock) {
         if (dock == Dock::kSerial) return serial_;
         if (dock == Dock::kUsb) return &usb_;
-        if (dock == Dock::kStowaway) return &keyboard_;
         return nullptr;
     }
 
@@ -181,9 +163,7 @@ private:
             std::lock_guard<std::mutex> lk(mtx_);
             if (shut_down_ || dock_ == next) return std::nullopt;
             before = dock_;
-            if (before == Dock::kStowaway) keyboard_.Unplug(*line_, cause);
-            if (next == Dock::kStowaway) keyboard_.Plug(*line_, cause);
-            dock_ = next;
+            dock_  = next;
             if (cause == SerialPlugCause::kLive) comm_->SetDockSocket(DockSocket(next));
         }
         LeaveChild(before, cause);
@@ -192,8 +172,6 @@ private:
     }
 
     UsbConnector         usb_;
-    StowawayKeyboard     keyboard_;
-    SerialEndpointPort*  line_   = nullptr;
     SerialCradle*        serial_ = nullptr;
     NecUpd89041CommMode* comm_   = nullptr;
     std::mutex           replug_mtx_;

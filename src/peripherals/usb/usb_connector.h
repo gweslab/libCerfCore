@@ -24,7 +24,7 @@ class UsbConnector : public MachineSocket, private UsbHostLinkClient {
 public:
     using DevicePort = std::function<UsbDevicePort&()>;
 
-    UsbConnector(CerfEmulator& emu, ObjectIdentity identity, DevicePort device, std::vector<UsbHostType> types);
+    UsbConnector(CerfEmulator& emu, ObjectIdentity identity, DevicePort device);
 
     void     Attach();
     void     OnShutdown();

@@ -4,8 +4,8 @@
 #include <cerfcore/core/cerf_emulator.h>
 #include <cerfcore/core/fatal.h>
 #include <cerfcore/core/log.h>
-#include "../../peripherals/usb/usb_device.h"
 #include <cerfcore/state/state_stream.h>
+#include "usb_device.h"
 
 #include <algorithm>
 #include <memory>

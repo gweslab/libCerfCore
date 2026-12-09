@@ -12,6 +12,6 @@
     },
     { "side": "bottom", "align": "center", "width": 1.0, "height": 0.14, "content": "casio_j740_bezel" },
     { "side": "bottom", "align": "center", "width": 1.0, "height": 0.4, "content": "casio_j740_keys" },
-    { "side": "bottom", "align": "center", "device": ["dock", "stowaway"], "content": "casio_j740_stowaway_keys" }
+    { "side": "bottom", "align": "center", "device": ["dock", "serial_port", "stowaway"], "content": "casio_j740_stowaway_keys" }
   ]
 }

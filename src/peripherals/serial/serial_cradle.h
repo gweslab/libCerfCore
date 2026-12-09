@@ -21,7 +21,7 @@ class StateReader;
 
 class SerialCradle : public MachineSocket {
 public:
-    SerialCradle(CerfEmulator& emu, SerialEndpointPort& port, ObjectIdentity identity, SerialCradleMount mount);
+    SerialCradle(CerfEmulator& emu, SerialEndpointPort& port, ObjectIdentity identity);
     ~SerialCradle();
 
     void OnShutdown();
@@ -62,7 +62,6 @@ private:
     CerfEmulator&       emu_;
     SerialEndpointPort& port_;
     ObjectIdentity      identity_;
-    SerialCradleMount   mount_;
 
     std::mutex                      plug_mtx_;
     mutable std::mutex              mtx_;

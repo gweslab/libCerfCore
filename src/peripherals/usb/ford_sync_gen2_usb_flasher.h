@@ -1,8 +1,8 @@
 #pragma once
 
 #include "../../boot/sec_container.h"
-#include "../../peripherals/usb/usb_host.h"
 #include "../../storage/mapped_file.h"
+#include "usb_host.h"
 
 #include <cstdint>
 #include <memory>
