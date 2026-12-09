@@ -279,10 +279,13 @@ void Sa11xxMcpChannel::WriteData(uint64_t now, uint32_t value) {
     if (!Looped()) {
         uint8_t word[2];
         cerf::le::Put16(word, static_cast<uint16_t>(value & tx_->DataMask()));
-        dma_->TransmitData((cfg_.device_address << 8) | (cfg_.ds_transmit << 4), word, 2u,
-                           WordRate(false));
+        dma_->TransmitData(DdarValue(false), word, 2u, WordRate(false));
     }
     line_(now);
+}
+
+uint32_t Sa11xxMcpChannel::DdarValue(bool receive) const {
+    return (cfg_.device_address << 8) | ((receive ? cfg_.ds_receive : cfg_.ds_transmit) << 4);
 }
 
 uint32_t Sa11xxMcpChannel::ReadData(uint64_t now) {

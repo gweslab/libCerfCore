@@ -37,14 +37,15 @@ void Pr31x00SibSpeaker::Finish() { paced_.FinishAudioOut(); }
 void Pr31x00SibSpeaker::Abort() { paced_.StopAudioOut(); }
 
 void Pr31x00SibSpeaker::AddWord(uint32_t hold, bool sixteen_bit) {
-    const uint32_t parts   = sixteen_bit ? 2u : 4u;
-    const uint32_t width   = 32u / parts;
-    const bool     audible = codec_->AudioOutputAudible();
+    const uint32_t parts = sixteen_bit ? 2u : 4u;
+    const uint32_t width = 32u / parts;
+    int16_t        samples[4];
     for (uint32_t i = 0; i < parts; ++i) {
-        const uint32_t field  = (hold >> (32u - width * (i + 1u))) & ((1u << width) - 1u);
-        const uint32_t sample = !audible ? 0u : sixteen_bit ? field : field << 8;
-        buf_.Append16(static_cast<uint16_t>(sample));
+        const uint32_t field = (hold >> (32u - width * (i + 1u))) & ((1u << width) - 1u);
+        samples[i]           = static_cast<int16_t>(sixteen_bit ? field : field << 8);
     }
+    const bool audible = codec_->ConvertSoundOutput(samples, parts);
+    for (uint32_t i = 0; i < parts; ++i) buf_.Append16(static_cast<uint16_t>(samples[i]), audible);
 }
 
 void Pr31x00SibSpeaker::Flush() { buf_.Push(); }

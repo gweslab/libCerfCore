@@ -1,45 +1,36 @@
 #pragma once
 
-#include <cerfcore/core/service.h>
+#include "odo_audio_dma_ring.h"
 #include "../../host/paced_wave_out.h"
-#include "../../execution/guest_cycle_clock.h"
-#include "../../socs/raster_scan_clock.h"
+#include "../../host/pcm16_block.h"
 
 #include <cstdint>
 
 namespace cerfcore {
 
-class StateWriter;
-class StateReader;
-
-class OdoAudioPlayer : public Service {
+class OdoAudioPlayer : public OdoAudioDmaRing {
 public:
-    using Service::Service;
+    using OdoAudioDmaRing::OdoAudioDmaRing;
 
-    bool ShouldRegister() override;
     void OnReady() override;
     void OnShutdown() override;
 
-    void SetPlaybackEnabled(bool enabled);
+    uint32_t MmioBase() const override;
 
-    void SaveState(StateWriter& w);
-    void RestoreState(StateReader& r);
-    void PostRestore();
+protected:
+    const char* PortName() const override;
+    uint16_t    DoneBit() const override;
+    uint16_t    OverrunBit() const override;
+    void        OnStreamStart() override;
+    void        OnStreamStop() override;
+    void        OnStreamDrop() override;
+    void        OnPageStart(uint32_t page_pa, uint32_t first_sample) override;
+    void        OnTransfer(uint32_t page_pa, uint32_t from_sample, uint32_t to_sample) override;
 
 private:
-    void ResetLine();
-    void CheckDacRate();
-    void RequireScan(bool placed, const char* what);
-    void ArmPageEnd(uint64_t now);
-    void OnPageEnd();
-    void QueuePage(uint32_t page, uint32_t first_sample);
-    void OnRateChange();
-
-    GuestCycleClock*        clock_   = nullptr;
-    GuestCycleClock::Event* event_   = nullptr;
-    NarrowRasterScanClock   scan_;
-    PacedWaveOut            out_;
-    bool                    playing_ = false;
+    PacedWaveOut out_;
+    uint8_t      page_[kPageBytes] = {};
+    Pcm16Block   block_;
 };
 
 }

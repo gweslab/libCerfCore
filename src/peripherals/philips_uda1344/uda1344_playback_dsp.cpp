@@ -1,5 +1,7 @@
 #include "uda1344_playback_dsp.h"
 
+#include "../../host/audio_gain.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -35,12 +37,10 @@ constexpr uint32_t kSoftMuteSamples = 1024u;
 constexpr double kSampleMax = 32767.0;
 constexpr double kSampleMin = -32768.0;
 
-double DbToGain(double db) { return std::pow(10.0, db / 20.0); }
-
 double VolumeGain(uint8_t volume) {
     if (volume <= kVolumeUnityUpTo) return 1.0;
     if (volume >= kVolumeSilentFrom) return 0.0;
-    return DbToGain(-static_cast<double>(volume - kVolumeUnityUpTo));
+    return audio_gain::Linear(-static_cast<double>(volume - kVolumeUnityUpTo));
 }
 
 double BassDb(uint8_t mode, uint8_t bass) {
@@ -71,8 +71,8 @@ void Uda1344PlaybackDsp::Configure(const Uda1344DacSettings& settings) {
     const double k_treble = PrewarpedTan(max_mode ? kTrebleCornerMaxHz : kTrebleCornerMinHz);
     bass_low_pass_    = OnePole{k_bass / (1.0 + k_bass), k_bass / (1.0 + k_bass), (k_bass - 1.0) / (k_bass + 1.0)};
     treble_high_pass_ = OnePole{1.0 / (1.0 + k_treble), -1.0 / (1.0 + k_treble), (k_treble - 1.0) / (k_treble + 1.0)};
-    bass_extra_       = DbToGain(BassDb(settings.mode, settings.bass)) - 1.0;
-    treble_extra_     = DbToGain(TrebleDb(settings.mode, settings.treble)) - 1.0;
+    bass_extra_       = audio_gain::Linear(BassDb(settings.mode, settings.bass)) - 1.0;
+    treble_extra_     = audio_gain::Linear(TrebleDb(settings.mode, settings.treble)) - 1.0;
 
     emphasis_on_ = settings.emphasis != 0u;
     if (emphasis_on_) {

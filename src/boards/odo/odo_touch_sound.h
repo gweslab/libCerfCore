@@ -35,13 +35,13 @@ public:
 
     void SaveState(StateWriter& w) override;
     void RestoreState(StateReader& r) override;
-    void PostRestore() override;
 
 private:
     static const char* SlotName(uint32_t off);
     static uint16_t HostPixelToRaw(int host_v);
     uint16_t SlotRefLocked(uint32_t off, uint16_t*& out_ref);
     void NotifyAudioControlChange(uint16_t old_value, uint16_t new_value);
+    void CatchUpAudio();
     void RecomputeTouchAudioIrq();
     bool ShouldTouchAudioBeLiveLocked() const;
     void DoAdcSampleLocked(uint16_t io_adc_cntr_write);

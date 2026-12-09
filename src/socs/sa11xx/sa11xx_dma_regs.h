@@ -26,6 +26,7 @@ constexpr uint32_t kDdarRw = 1u << 0;
 constexpr uint32_t kDdarE  = 1u << 1;
 constexpr uint32_t kDdarBs = 1u << 2;
 constexpr uint32_t kDdarDw = 1u << 3;
+constexpr uint32_t kDdarDevice = ~(kDdarRw | kDdarE | kDdarBs | kDdarDw);
 
 /* §11.6.1.1 (printed 11-7): DDAR reset row 0 in bits 31..26; §11.6.1.4 / §11.6.1.6 (printed
    11-12): DBTx bits 31..13 "are reserved and read as zeros. Writes to this field have no effect". */

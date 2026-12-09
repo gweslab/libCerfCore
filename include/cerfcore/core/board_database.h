@@ -73,6 +73,7 @@ struct DbPart {
     std::string             technology;
     bool                    clamp_viewport;
     std::string             chemistry;
+    std::optional<double>   host_level_gain_db;
 };
 
 struct DbBoardConfigParam {

@@ -67,7 +67,7 @@ void GuestLevelOutput::AddRectangle(uint64_t origin, uint64_t high, uint64_t per
 }
 
 void GuestLevelOutput::Emit(int64_t sample) {
-    pcm_.Append16(static_cast<uint16_t>(static_cast<int16_t>(std::clamp<int64_t>(sample, -32767, 32767))));
+    pcm_.Append16(static_cast<uint16_t>(static_cast<int16_t>(std::clamp<int64_t>(sample, -32767, 32767))), true);
 }
 
 void GuestLevelOutput::Flush() { pcm_.Push(); }

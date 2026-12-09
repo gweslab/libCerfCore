@@ -4,7 +4,7 @@
 #include "ti_tps65950_part_id.h"
 #include <cerfcore/core/cerf_emulator.h>
 #include <cerfcore/core/fatal.h>
-#include "tps65950_gain.h"
+#include "../../host/audio_gain.h"
 #include "twl4030.h"
 
 namespace cerfcore {
@@ -43,7 +43,7 @@ constexpr uint8_t kScrambleEn = 1u << 6, kFmloopEn = 1u << 5, kSmoothAnavolEn = 
 int64_t DigitalGainQ16(uint8_t pga) {
     static constexpr int32_t kCoarseDb[4] = {0, 6, 12, 12};
     const int32_t            fine         = pga & 0x3F;
-    return fine == 0 ? 0 : tps65950::GainQ16(fine - 63 + kCoarseDb[pga >> 6]);
+    return fine == 0 ? 0 : audio_gain::GainQ16(fine - 63 + kCoarseDb[pga >> 6]);
 }
 
 /* SWCU050E Table 14-38 (page 749): GAIN_SET [7:3] 0x0 12 dB in -2 dB steps; page 698: analog volume control from
@@ -52,8 +52,8 @@ constexpr uint32_t kApgaCodeMax = 0x12u;
 
 /* SWCU050E Table 14-46 (page 756) EAR_GAIN 1 12 dB, 2 6 dB, 3 0 dB; Table 14-48 (page 758) HSL_GAIN / HSR_GAIN and
    Table 14-50 (page 760) PREDL_GAIN 1 6 dB, 2 0 dB, 3 -6 dB; code 0 is the power-down mode. */
-double EarGain(uint32_t code) { return tps65950::Linear(18 - 6 * static_cast<int32_t>(code)); }
-double AmpGain(uint32_t code) { return tps65950::Linear(12 - 6 * static_cast<int32_t>(code)); }
+double EarGain(uint32_t code) { return audio_gain::Linear(18 - 6 * static_cast<int32_t>(code)); }
+double AmpGain(uint32_t code) { return audio_gain::Linear(12 - 6 * static_cast<int32_t>(code)); }
 
 /* TPS65950 datasheet SWCS032F Figure 5-16 (page 69): the hands-free path "Amp 10.4 dB"; Table 5-29 (page 70)
    note: "Output driver = 10.4 dB". */
@@ -118,7 +118,7 @@ Tps65950AudioDownlink::Channel Tps65950AudioDownlink::AnalogChannel(Sdr ch) cons
     }
     c.input   = SdrSelection(ch);
     c.digital = DigitalGainQ16(pga);
-    c.analog  = tps65950::Linear(12 - 2 * static_cast<int32_t>(code));
+    c.analog  = audio_gain::Linear(12 - 2 * static_cast<int32_t>(code));
     return c;
 }
 
@@ -221,19 +221,19 @@ void Tps65950AudioDownlink::Refresh() {
     if ((hfl & 0x3Cu) == 0x3Cu) {
         const uint8_t sel     = static_cast<uint8_t>(1u << (hfl & 3u));
         const uint8_t bits[4] = {1u << 1, 0u, 1u << 2, 1u << 3};
-        AddOutput(out, 0, sel, channel, bits, (hfl & 3u) == 0u, tps65950::Linear(kHandsFreeDb));
+        AddOutput(out, 0, sel, channel, bits, (hfl & 3u) == 0u, audio_gain::Linear(kHandsFreeDb));
     }
     const uint8_t hfr = twl_->AudioReg(kHfr);
     if ((hfr & 0x3Cu) == 0x3Cu) {
         const uint8_t sel     = static_cast<uint8_t>(1u << (hfr & 3u));
         const uint8_t bits[4] = {0u, 1u << 1, 1u << 3, 1u << 2};
-        AddOutput(out, 1, sel, channel, bits, (hfr & 3u) == 0u, tps65950::Linear(kHandsFreeDb));
+        AddOutput(out, 1, sel, channel, bits, (hfr & 3u) == 0u, audio_gain::Linear(kHandsFreeDb));
     }
 
     for (Sdr ch : kChannels) {
         for (Sdr src : kChannels) input_[ch][src] = channel[ch].input.half[src];
         digital_[ch] = channel[ch].digital;
-        for (int side = 0; side < 2; ++side) weight_[side][ch] = tps65950::ToQ16(out[side][ch]);
+        for (int side = 0; side < 2; ++side) weight_[side][ch] = audio_gain::ToQ16(out[side][ch]);
     }
 }
 
@@ -243,14 +243,14 @@ void Tps65950AudioDownlink::Mix(const int32_t (&sdr)[4], int16_t& left, int16_t&
         if (digital_[ch] == 0) continue;
         int64_t half = 0;
         for (Sdr src : kChannels) half += static_cast<int64_t>(input_[ch][src]) * sdr[src];
-        dac[ch] = tps65950::Clamp16((half * digital_[ch]) >> 17);
+        dac[ch] = audio_gain::Clamp16((half * digital_[ch]) >> 17);
     }
     int64_t acc[2] = {0, 0};
     for (int side = 0; side < 2; ++side) {
         for (Sdr ch : kChannels) acc[side] += weight_[side][ch] * dac[ch];
     }
-    left  = static_cast<int16_t>(tps65950::Clamp16(acc[0] >> 16));
-    right = static_cast<int16_t>(tps65950::Clamp16(acc[1] >> 16));
+    left  = static_cast<int16_t>(audio_gain::Clamp16(acc[0] >> 16));
+    right = static_cast<int16_t>(audio_gain::Clamp16(acc[1] >> 16));
 }
 
 REGISTER_SERVICE(Tps65950AudioDownlink);

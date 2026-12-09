@@ -1,1 +1,6 @@
-{ "unknown_name": true, "supported": true, "connections": [{ "board_family_ids": ["philips_nino"] }] }
+{
+  "unknown_name": true,
+  "supported": true,
+  "host_level_gain_db": 3.0,
+  "connections": [{ "board_family_ids": ["philips_nino"] }]
+}

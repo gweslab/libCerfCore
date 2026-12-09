@@ -24,8 +24,9 @@ public:
        while the codec has a pending interrupt. */
     virtual bool IrqAsserted() { return false; }
 
-    virtual uint32_t ReceivedWord(Pr31x00SibCircuit circuit, uint32_t input_word) = 0;
-    virtual bool     AudioOutputAudible() = 0;
+    virtual void     ConvertInput(Pr31x00SibCircuit circuit, int16_t* samples, uint32_t count,
+                                  bool latch_clip) = 0;
+    virtual bool     ConvertSoundOutput(int16_t* samples, uint32_t count) = 0;
     virtual void     RegisterBeforeChange(std::function<void()> fn) = 0;
 
     virtual void SaveState(StateWriter&) {}

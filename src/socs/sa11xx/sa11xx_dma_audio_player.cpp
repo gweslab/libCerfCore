@@ -9,7 +9,7 @@
 #include "../../host/audio_activity.h"
 #include "sa11xx_dma.h"
 
-#include <cstring>
+#include <cstddef>
 
 namespace cerfcore {
 
@@ -47,8 +47,9 @@ void Sa11xxDmaAudioPlayer::QueueBlock(GuestCycleClock::Rate word_rate) {
         out_.BeginAudioOut();
         active_ = true;
     }
-    if (OutputMuted()) std::memset(block_.data(), 0, block_.size());
-    else               emu_.Get<AudioActivity>().MarkTx();
+    int16_t* samples = pcm_.Decode(block_.data(), block_.size() / sizeof(int16_t));
+    if (ConvertOutput(samples, pcm_.Count())) emu_.Get<AudioActivity>().MarkTx();
+    pcm_.Encode(block_.data());
     out_.QueueOutput(block_.data(), static_cast<uint32_t>(block_.size()));
 }
 

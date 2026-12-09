@@ -11,16 +11,26 @@ void HostPcmQueue::Attach(PacedWaveOut& paced, AudioActivity& activity) {
     activity_ = &activity;
 }
 
-void HostPcmQueue::Append16(uint16_t sample) { cerf::le::Append16(bytes_, sample); }
+void HostPcmQueue::Append16(uint16_t sample, bool audible) {
+    cerf::le::Append16(bytes_, sample);
+    audible_ = audible_ || audible;
+}
 
 void HostPcmQueue::Push() {
     if (bytes_.empty()) return;
-    PushBlock(bytes_.data(), static_cast<uint32_t>(bytes_.size()));
-    bytes_.clear();
+    Queue(bytes_.data(), static_cast<uint32_t>(bytes_.size()), audible_);
+    Drop();
 }
 
-void HostPcmQueue::PushBlock(const uint8_t* bytes, uint32_t length) {
-    activity_->MarkTx();
+void HostPcmQueue::PushBlock(const uint8_t* bytes, uint32_t length) { Queue(bytes, length, true); }
+
+void HostPcmQueue::Drop() {
+    bytes_.clear();
+    audible_ = false;
+}
+
+void HostPcmQueue::Queue(const uint8_t* bytes, uint32_t length, bool audible) {
+    if (audible) activity_->MarkTx();
     paced_->QueueOutputInHostBlocks(bytes, length);
 }
 
@@ -31,7 +41,7 @@ void HostPcmQueue::Finish() {
 
 void HostPcmQueue::Abort() {
     paced_->StopAudioOut();
-    bytes_.clear();
+    Drop();
 }
 
 }

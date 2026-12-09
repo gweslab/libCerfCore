@@ -422,7 +422,7 @@ private:
         }
 
         uint32_t ReceivedWord() {
-            if (!host_audio_) return p_.capture_->TelecomReceived();
+            if (!host_audio_) return p_.capture_->TelecomReceived(dma_.sixteen_bit);
             return p_.capture_->Received(rx_tick_, dma_.sixteen_bit);
         }
 

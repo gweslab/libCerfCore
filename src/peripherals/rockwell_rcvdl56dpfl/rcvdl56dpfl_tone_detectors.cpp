@@ -2,6 +2,7 @@
 
 #include "rcvdl56dpfl_dsp_ram.h"
 
+#include "../../host/audio_gain.h"
 #include <cerfcore/state/state_stream.h>
 
 #include <algorithm>
@@ -90,9 +91,9 @@ std::vector<Rcvdl56dpflToneDetectors::Component> Rcvdl56dpflToneDetectors::Compo
     if (tones.empty()) return out;
     double total_mw = 0.0;
     for (const LineTone& t : tones) total_mw += std::pow(10.0, t.level_dbm / 10.0);
-    const double agc = std::min(1.0, std::pow(10.0, (kAgcCutoffDbm - 10.0 * std::log10(total_mw)) / 20.0));
+    const double agc = std::min(1.0, audio_gain::Linear(kAgcCutoffDbm - 10.0 * std::log10(total_mw)));
     for (const LineTone& t : tones)
-        out.push_back({t.freq_hz, calibration_ * std::pow(10.0, (t.level_dbm - kCalibrationLevelDbm) / 20.0) * agc,
+        out.push_back({t.freq_hz, calibration_ * audio_gain::Linear(t.level_dbm - kCalibrationLevelDbm) * agc,
                        t.am_hz, t.am_depth, static_cast<double>(t.reversal_ns) / kNsPerSecond,
                        static_cast<double>(t.origin_ns) / kNsPerSecond});
     return out;

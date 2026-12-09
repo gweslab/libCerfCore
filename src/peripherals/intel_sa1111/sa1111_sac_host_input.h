@@ -1,11 +1,11 @@
 #pragma once
 
 #include <cerfcore/core/service.h>
+#include "../../host/pcm16_block.h"
 #include "../../host/wave_in_fifo.h"
 #include "sa1111_l3_codec.h"
 
 #include <cstdint>
-#include <vector>
 
 namespace cerfcore {
 
@@ -28,7 +28,7 @@ private:
     WaveInFifo         mic_;
     Sa1111AudioSwitch* switch_ = nullptr;
     Sa1111L3Codec*       codec_  = nullptr;
-    std::vector<int16_t> samples_;
+    Pcm16Block           pcm_;
     uint32_t             rate_   = 0;
     Sa1111SerialFormat   format_ = Sa1111SerialFormat::I2s;
 };

@@ -2,58 +2,26 @@
 
 #include "ucb1x00_board.h"
 #include "ucb1x00_regs.h"
+#include "ucb1x00_touch_plates.h"
 
+#include "../../core/board_parts.h"
 #include <cerfcore/core/cerf_emulator.h>
 #include <cerfcore/core/fatal.h>
 #include <cerfcore/host/guest_deep_sleep.h>
 #include <cerfcore/socs/guest_cpu_reset.h>
 #include <cerfcore/state/state_stream.h>
 
+#include "../../host/audio_gain.h"
+
 #include <cstdint>
+#include <limits>
 
 namespace cerfcore {
 
 using namespace ucb1x00_regs;
+using namespace ucb1x00_plates;
 
 namespace {
-
-/* UCB1300 datasheet p.50-51, TS_CR: TSMX/TSPX/TSMY/TSPY_POW <3:0>, _GND <7:4>. */
-enum class PlatePin { Floating, Powered, Grounded };
-
-/* UCB1200 datasheet p.16: a pin programmed to power and ground at once is grounded. */
-PlatePin TsPin(uint16_t ts_cr, unsigned index) {
-    if ((ts_cr & (1u << (index + 4u))) != 0u) return PlatePin::Grounded;
-    if ((ts_cr & (1u << index)) != 0u) return PlatePin::Powered;
-    return PlatePin::Floating;
-}
-
-constexpr unsigned kPinTsmx = 0;
-constexpr unsigned kPinTspx = 1;
-constexpr unsigned kPinTsmy = 2;
-constexpr unsigned kPinTspy = 3;
-
-struct Plate {
-    unsigned powered  = 0;
-    unsigned grounded = 0;
-};
-
-Plate PlateOf(uint16_t ts_cr, unsigned minus_pin, unsigned plus_pin) {
-    Plate p;
-    for (const unsigned pin : {minus_pin, plus_pin}) {
-        const PlatePin level = TsPin(ts_cr, pin);
-        if (level == PlatePin::Powered)  ++p.powered;
-        if (level == PlatePin::Grounded) ++p.grounded;
-    }
-    return p;
-}
-
-bool Biased(Plate p)   { return p.powered == 1u && p.grounded == 1u; }
-bool Undriven(Plate p) { return p.powered == 0u && p.grounded == 0u; }
-
-bool DrivesAcross(Plate from, Plate to) {
-    return from.powered != 0u && from.grounded == 0u &&
-           to.grounded == from.powered && to.powered == 0u;
-}
 
 /* UCB1300 datasheet p.52: MODE AUD_TEST<0> TEL_TEST<1> PROD_TEST_MODE<5:2>, note 1
    "Activating one or more test modes changes the functionality of the UCB1300";
@@ -78,6 +46,8 @@ Ucb1x00Codec::State Ucb1x00Codec::PowerOn(bool held) const {
 
 void Ucb1x00Codec::OnReady() {
     states_.assign(1, PowerOn(false));
+    const DbPart* mic = emu_.Get<BoardParts>().Find("mic");
+    if (mic && KnownAudioLevels()) host_level_gain_db_ = mic->host_level_gain_db.value();
     emu_.Get<GuestCpuReset>().RegisterResetListener([this](ResetLineKind kind) {
         NotifyBeforeChange();
         auto& reset = emu_.Get<GuestCpuReset>();
@@ -179,7 +149,10 @@ uint16_t Ucb1x00Codec::ReadStateLocked(const State& s, uint8_t reg) const {
         case kRegAdcCr:    return AdcCrReadBack(s.regs[kRegAdcCr]);
         case kRegAdcData:  return s.adc_data;
         case kRegTelCtlB:  return static_cast<uint16_t>(s.regs[reg] & ~kTelClipStat);
-        case kRegAudCtlB:  return static_cast<uint16_t>(s.regs[reg] & ~kAudClipStat);
+        case kRegAudCtlB:
+            if (!ClipLatched()) return s.regs[reg];
+            return static_cast<uint16_t>((s.regs[reg] & ~kAudClipStat) |
+                                         (s.audio_clip ? kAudClipStat : 0u));
         case kRegId:       return DeviceId();
         case kRegNull:     return kNullValue;
         default:           return s.regs[reg];
@@ -195,8 +168,54 @@ Ucb1x00Codec::InputState Ucb1x00Codec::InputOf(const State& s, Path path) {
     return ena != 0u ? InputState::On : InputState::Off;
 }
 
-Ucb1x00Codec::InputState Ucb1x00Codec::Input(Path path) {
+bool Ucb1x00Codec::ClipLatched() const {
+    const std::optional<AudioLevels> levels = KnownAudioLevels();
+    return levels && levels->clip_latched;
+}
+
+double Ucb1x00Codec::InputGainDbLocked(Path path, const AudioLevels& levels) {
+    if (path == Path::Telecom) {
+        if (ReadFieldLocked(kRegTelCtlB, kTelAtt) != 0u) return -kTelInputStepDb;
+        return levels.telecom_amplifier && ReadFieldLocked(kRegTelCtlA, kTelCtlABit7) != 0u
+                   ? kTelInputStepDb
+                   : 0.0;
+    }
+    const uint16_t code = static_cast<uint16_t>(
+        ReadFieldLocked(kRegAudCtlA, kAudGainMask << kAudGainShift) >> kAudGainShift);
+    if (code > levels.gain_steps) {
+        emu_.Get<Fatal>().Die("ucb1x00: audio input gain code %u is beyond the %u gain steps of "
+                              "this codec part", code, levels.gain_steps);
+    }
+    return kAudGainStepDb * code - host_level_gain_db_;
+}
+
+void Ucb1x00Codec::InputSlots(Path path, int16_t* samples, size_t count, bool latch_clip) {
     std::lock_guard<std::mutex> lk(mutex_);
+    const InputState in = InputLocked(path);
+    if (in != InputState::On) {
+        const int16_t fill = in == InputState::Held ? int16_t{-1} : int16_t{0};
+        for (size_t i = 0; i < count; ++i) samples[i] = fill;
+        return;
+    }
+    const std::optional<AudioLevels> levels = KnownAudioLevels();
+    const bool     audio = path == Path::Audio;
+    const uint16_t bits  = audio ? kAudSlotBits : kTelInSlotBits;
+    const int64_t  gain  = audio_gain::GainQ16(levels ? InputGainDbLocked(path, *levels) : 0.0);
+    bool           clip  = false;
+    for (size_t i = 0; i < count; ++i) {
+        const int64_t v       = audio_gain::ProductQ16(samples[i], gain);
+        const int32_t clamped = audio_gain::Clamp16(v);
+        clip = clip || v != clamped || samples[i] == std::numeric_limits<int16_t>::min() ||
+               samples[i] == std::numeric_limits<int16_t>::max();
+        samples[i] = static_cast<int16_t>(clamped & bits);
+    }
+    if (audio && levels && clip && latch_clip && levels->clip_latched) {
+        for (State& s : states_) s.audio_clip = true;
+        DedupeLocked();
+    }
+}
+
+Ucb1x00Codec::InputState Ucb1x00Codec::InputLocked(Path path) {
     const InputState first = InputOf(states_[0], path);
     for (size_t i = 1; i < states_.size(); ++i) {
         const InputState in = InputOf(states_[i], path);
@@ -211,13 +230,25 @@ Ucb1x00Codec::InputState Ucb1x00Codec::Input(Path path) {
     return first;
 }
 
-bool Ucb1x00Codec::AudioOutputAudible() {
-    return ReadField(kRegAudCtlB, kAudOutEna | kAudMute) == kAudOutEna;
+bool Ucb1x00Codec::AudioOutput(int16_t* samples, size_t count) {
+    const uint16_t ctl     = ReadField(kRegAudCtlB, kAudOutEna | kAudMute | kAudAttMask);
+    const bool     audible = (ctl & (kAudOutEna | kAudMute)) == kAudOutEna;
+    const double   att_db  = KnownAudioLevels() ? AudioAttenuationDb(ctl & kAudAttMask) : 0.0;
+    const int64_t  gain    = audible ? audio_gain::GainQ16(-att_db) : 0;
+    for (size_t i = 0; i < count; ++i) {
+        const int16_t dac = static_cast<int16_t>(samples[i] & kAudSlotBits);
+        samples[i]        = static_cast<int16_t>(audio_gain::ScaleQ16(dac, gain));
+    }
+    return audible;
 }
 
 uint16_t Ucb1x00Codec::ReadField(uint8_t reg, uint16_t mask) {
-    const uint8_t r = reg & 0xFu;
     std::lock_guard<std::mutex> lk(mutex_);
+    return ReadFieldLocked(reg, mask);
+}
+
+uint16_t Ucb1x00Codec::ReadFieldLocked(uint8_t reg, uint16_t mask) {
+    const uint8_t  r     = reg & 0xFu;
     const uint16_t first = ReadStateLocked(states_[0], r) & mask;
     for (size_t i = 1; i < states_.size(); ++i) {
         const uint16_t v = ReadStateLocked(states_[i], r) & mask;
@@ -248,6 +279,10 @@ void Ucb1x00Codec::WriteStateLocked(State& s, uint8_t r, uint16_t value) {
     const uint16_t prev_cr = s.regs[kRegAdcCr];
     const bool start = r == kRegAdcCr && (value & kAdcStart) != 0u &&
                        (prev_cr & kAdcStart) == 0u;
+    if (r == kRegAudCtlB && ClipLatched() && (value & kAudClipStat) != 0u &&
+        (s.regs[r] & kAudClipStat) == 0u) {
+        s.audio_clip = false;
+    }
     s.regs[r] = value;
     if (start) Convert(s, prev_cr, value);
 }
@@ -273,8 +308,11 @@ void Ucb1x00Codec::WriteReg(uint8_t reg, uint16_t value) {
             "than TSPX/TSMX; only the touch sources are modelled",
             r == kRegIeRis ? "rising" : "falling", value);
     }
+    const std::optional<AudioLevels> levels = KnownAudioLevels();
     const uint16_t unmodelled = r == kRegMode    ? kModeUnmodelled
                               : r == kRegAudCtlB ? kAudCtlBUnmodelled
+                              : r == kRegTelCtlA ? (levels && levels->telecom_amplifier ? 0u : kTelCtlABit7)
+                              : r == kRegTelCtlB ? (levels ? 0u : kTelAtt)
                                                  : 0u;
     if ((value & unmodelled) != 0u) {
         emu_.Get<Fatal>().Die("ucb1x00: write 0x%04X to register %u sets bits 0x%04X, whose "
@@ -408,6 +446,7 @@ void Ucb1x00Codec::SaveState(StateWriter& w) {
         w.Write<uint16_t>("rise_ff", s.rise_ff);
         w.Write<uint16_t>("fall_ff", s.fall_ff);
         w.Write<uint32_t>("held", s.held ? 1u : 0u);
+        w.Write<uint32_t>("audio_clip", s.audio_clip ? 1u : 0u);
     }
 }
 
@@ -419,13 +458,15 @@ void Ucb1x00Codec::RestoreState(StateReader& r) {
     r.Read("state_count", count);
     std::vector<State> states(count);
     for (State& s : states) {
-        uint32_t held = 0;
+        uint32_t held = 0, clip = 0;
         r.ReadBytes("regs", s.regs.data(), sizeof(uint16_t) * s.regs.size());
         r.Read("adc_data", s.adc_data);
         r.Read("rise_ff", s.rise_ff);
         r.Read("fall_ff", s.fall_ff);
         r.Read("held", held);
-        s.held = held != 0u;
+        r.Read("audio_clip", clip);
+        s.held       = held != 0u;
+        s.audio_clip = clip != 0u;
     }
     pin_        = static_cast<ResetPin>(pin);
     irq_out_    = out != 0u;

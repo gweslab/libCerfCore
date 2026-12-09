@@ -66,6 +66,7 @@ constexpr char kBankBits[]                 = "bank_bits";
 constexpr char kDataBits[]                 = "data_bits";
 constexpr char kTechnology[]               = "technology";
 constexpr char kChemistry[]                = "chemistry";
+constexpr char kHostLevelGainDb[]          = "host_level_gain_db";
 constexpr char kBoardConfigParams[]        = "board_config_params";
 constexpr char kBoardConfig[]              = "board_config";
 constexpr char kDefault[]                  = "default";
@@ -143,6 +144,7 @@ DbPart ParsePart(const json& p) {
     part.technology      = p.value(kTechnology, std::string());
     part.clamp_viewport  = p.value(kClampViewport, false);
     part.chemistry       = p.value(kChemistry, std::string());
+    if (p.contains(kHostLevelGainDb)) part.host_level_gain_db = p.at(kHostLevelGainDb).get<double>();
     return part;
 }
 

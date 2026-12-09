@@ -1,1 +1,6 @@
-{ "unknown_name": true, "supported": false, "connections": [{ "board_family_ids": ["hp_jornada_820"] }] }
+{
+  "unknown_name": true,
+  "supported": true,
+  "host_level_gain_db": 1.5,
+  "connections": [{ "board_family_ids": ["hp_jornada_820"] }]
+}
