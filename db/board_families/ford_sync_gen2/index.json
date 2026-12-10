@@ -3,8 +3,8 @@
   "soc_id": "imx51",
   "device_year": 2010,
   "board_config": {
-    "rtc_host_sync": { "default": "on", "values": ["on", "off"] },
-    "rtc_start_year": { "default": "2010", "values": ["1900", "1901", "1950", "1970", "2003", "2010"] }
+    "rtc_host_sync": { "default": "on" },
+    "rtc_start_year": { "default": "2010" }
   },
   "notes": [
     "Stock video: some visuals are glitching; most stock features might crash it",

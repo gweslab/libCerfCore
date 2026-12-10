@@ -16,17 +16,20 @@ class HostPcmQueue {
 public:
     void Attach(PacedWaveOut& paced, AudioActivity& activity);
 
-    void Append16(uint16_t sample);
+    void Append16(uint16_t sample, bool audible);
     void Push();
     void PushBlock(const uint8_t* bytes, uint32_t length);
-    void Drop() { bytes_.clear(); }
+    void Drop();
     void Finish();
     void Abort();
 
 private:
+    void Queue(const uint8_t* bytes, uint32_t length, bool audible);
+
     PacedWaveOut*        paced_    = nullptr;
     AudioActivity*       activity_ = nullptr;
     std::vector<uint8_t> bytes_;
+    bool                 audible_  = false;
 };
 
 }

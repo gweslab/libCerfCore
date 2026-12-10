@@ -33,6 +33,7 @@ constexpr Ms     kSettleQuiet{800};
 constexpr Ms     kSettleLimit{5000};
 constexpr Ms     kSettlePoll{250};
 constexpr double kTwoPi = 6.283185307179586;
+constexpr int    kPressesPerTarget = 2;
 
 Ms Since(Clock::time_point start) { return std::chrono::duration_cast<Ms>(Clock::now() - start); }
 
@@ -115,6 +116,7 @@ CalibrationOutcome CalibrationRun::FindSettledTarget(CalibrationFrame& frame, Ca
 
 CalibrationOutcome CalibrationRun::Steps(CalibrationFrame& frame, CalibrationCross& cross) {
     int remaining = CalibrationCrossScan::RemainingAfter(cross.zone);
+    int presses   = 0;
     for (;;) {
         LOG(Cerf, "pressing the %s target at (%d,%d), guest turn %d\n",
             CalibrationCrossScan::ZoneName(cross.zone), cross.press_x, cross.press_y, cross.quarter);
@@ -123,6 +125,7 @@ CalibrationOutcome CalibrationRun::Steps(CalibrationFrame& frame, CalibrationCro
             case PressResult::kIgnored:
                 LOG(Cerf, "the %s target at (%d,%d) did not change after the press\n",
                     CalibrationCrossScan::ZoneName(cross.zone), cross.press_x, cross.press_y);
+                if (++presses < kPressesPerTarget) continue;
                 return CalibrationOutcome::kFailed;
             case PressResult::kPassed: break;
         }
@@ -136,10 +139,22 @@ CalibrationOutcome CalibrationRun::Steps(CalibrationFrame& frame, CalibrationCro
             case SettleResult::kNoFrame: return CalibrationOutcome::kFailed;
             case SettleResult::kSettled: break;
         }
+        CalibrationCross again;
+        if (scan_.Find(settled, again) == CrossScanStatus::kFound && again.zone == cross.zone &&
+            again.quarter == cross.quarter) {
+            LOG(Cerf, "the %s target is still shown after the press\n", CalibrationCrossScan::ZoneName(cross.zone));
+            if (++presses < kPressesPerTarget) {
+                frame = std::move(settled);
+                cross = again;
+                continue;
+            }
+            return CalibrationOutcome::kFailed;
+        }
         CalibrationCross next;
         if (!FindNext(frame, settled, cross, next)) return CalibrationOutcome::kFailed;
-        frame = std::move(settled);
-        cross = next;
+        presses = 0;
+        frame   = std::move(settled);
+        cross   = next;
         --remaining;
     }
 }

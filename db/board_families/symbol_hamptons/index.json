@@ -2,7 +2,7 @@
   "name": "Symbol Hamptons",
   "soc_id": "pxa270",
   "device_year": 2009,
-  "board_config": { "rtc_host_sync": { "default": "on", "values": ["on", "off"] } },
+  "board_config": { "rtc_host_sync": { "default": "on" } },
   "notes": [],
   "ga_color_depth": 24,
   "rom_placing_mode": "reset_vector"

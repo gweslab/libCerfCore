@@ -40,6 +40,7 @@ public:
     void SetCauseLatch(ResetCauseLatch* latch);
 
     void WarmReset();
+    void SoftReset();
     void WarmResetFromHost();
 
     void ColdReset();

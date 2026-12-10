@@ -3,9 +3,13 @@
 namespace cerfcore {
 
 void Uart16550::OnReady() {
+    AttachUart();
+    emu_.Get<PeripheralDispatcher>().Register(this);
+}
+
+void Uart16550::AttachUart() {
     AttachLineTimer();
     emu_.Get<GuestCpuReset>().RegisterResetListener([this](ResetLineKind kind) { OnLineReset(kind); });
-    emu_.Get<PeripheralDispatcher>().Register(this);
 }
 
 void Uart16550::OnLineReset(ResetLineKind kind) { LineReset(kind); }

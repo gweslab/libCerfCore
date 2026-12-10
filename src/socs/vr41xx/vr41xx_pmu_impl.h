@@ -59,7 +59,6 @@ struct Vr41xxPmuModel {
     uint16_t int_cold_cause = 0;
     uint16_t int_power_wake = 0;
     uint16_t cnt_write_zero = 0;
-    uint16_t cnt_write_one  = 0;
     /* VR4131 UM 12.2.1 p225, PMUINTREG "After reset", Note 1: "Holds the value before
        reset." */
     uint16_t int_held_on_reset  = 0xFFFFu;
@@ -195,6 +194,8 @@ public:
         }
         const uint16_t msk = static_cast<uint16_t>(1u << (12 + bit));
         const uint16_t trg = static_cast<uint16_t>(1u << (8 + bit));
+        LOG(SocReset, "[VR41XX PMU] GPIO%d %d->%d while hibernating, wake control 0x%04X\n", pin, prev ? 1 : 0,
+            level ? 1 : 0, cnt);
         if ((cnt & msk) == 0u) return;
         if (((cnt & trg) != 0u) == level) return;
         if (pin <= 3) SetIntBits(msk);
@@ -243,10 +244,9 @@ public:
                 return;
             }
             case kOffCntReg:
-                if ((value & M.cnt_write_zero) != 0u ||
-                    (value & M.cnt_write_one) != M.cnt_write_one) {
+                if ((value & M.cnt_write_zero) != 0u) {
                     emu_.Get<Fatal>().Die("Vr41xxPmu: PMUCNTREG write 0x%04X breaks the "
-                                          "write-0 / write-1 rule of its reserved bits", value);
+                                          "write-0 rule of its reserved bits", value);
                 }
                 cntreg_.store(static_cast<uint16_t>((value & M.cnt_writable) | M.cnt_fixed_read),
                               std::memory_order_release);

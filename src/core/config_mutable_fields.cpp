@@ -5,11 +5,13 @@
 #include <cerfcore/core/config_json.h>
 #include <cerfcore/core/config_reader.h>
 #include <cerfcore/core/device_config_keys.h>
-#include <cerfcore/core/ga_palette_json.h>
 #include <cerfcore/core/log.h>
+#include <cerfcore/core/rgb_colors_json.h>
 #include <cerfcore/core/share_folder_mount_name.h>
+#include <cerfcore/peripherals/cerf_virt/cerf_virt_addr_map.h>
 
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -102,15 +104,23 @@ void ConfigMutableFields::LoadShareFolderMountPoint(const nlohmann::json& ga, Li
     live.share_folder_mount_point = v.get<std::string>();
 }
 
+std::optional<std::vector<uint32_t>> ConfigMutableFields::ReadGaRgbColors(const nlohmann::json& ga, const char* key,
+                                                                         size_t max_colors, const std::string& path) {
+    if (!ga.contains(key)) return std::nullopt;
+    const auto& v = ga[key];
+    if (v.is_null()) return std::nullopt;
+    std::optional<std::vector<uint32_t>> colors = RgbColorsFromJson(v, max_colors);
+    if (!colors)
+        emu_.Get<ConfigReader>().Fail(path, "'" + CfgKeyPath({config_key::kGuestAdditions, key}) +
+                                                "' must be an array of up to " + std::to_string(max_colors) +
+                                                " [red, green, blue] colors with values from 0 to 255 (or null)");
+    return colors;
+}
+
 void ConfigMutableFields::LoadColorScheme(const nlohmann::json& ga, LiveDeviceSettings& live,
                                           const std::string& path) {
-    if (!ga.contains(config_key::kColorScheme)) return;
-    const auto& cs = ga[config_key::kColorScheme];
-    if (cs.is_string())
-        live.guest_additions_color_scheme = cs.get<std::string>();
-    else if (!cs.is_null())
-        emu_.Get<ConfigReader>().Fail(path, "'" + CfgKeyPath({config_key::kGuestAdditions, config_key::kColorScheme}) +
-                                                "' must be a string (or null)");
+    if (auto colors = ReadGaRgbColors(ga, config_key::kColorScheme, CerfVirt::kColorSchemeMax, path))
+        live.guest_additions_color_scheme = std::move(*colors);
 }
 
 void ConfigMutableFields::LoadGaFontSize(const nlohmann::json& ga, LiveDeviceSettings& live,
@@ -143,16 +153,8 @@ void ConfigMutableFields::LoadGaDeveloperUnlock(const nlohmann::json& ga, LiveDe
 
 void ConfigMutableFields::LoadGaPalette(const nlohmann::json& ga, LiveDeviceSettings& live,
                                         const std::string& path) {
-    if (!ga.contains(config_key::kIndexedPalette)) return;
-    const auto& v = ga[config_key::kIndexedPalette];
-    if (v.is_null()) return;
-    std::optional<std::vector<uint32_t>> colors = GaPaletteFromJson(v);
-    if (!colors)
-        emu_.Get<ConfigReader>().Fail(
-            path, "'" + CfgKeyPath({config_key::kGuestAdditions, config_key::kIndexedPalette}) +
-                      "' must be an array of up to 256 [red, green, blue] colors with values from 0 to 255 "
-                      "(or null)");
-    live.guest_additions_palette = std::move(*colors);
+    if (auto colors = ReadGaRgbColors(ga, config_key::kIndexedPalette, CerfVirt::kPaletteEntries, path))
+        live.guest_additions_palette = std::move(*colors);
 }
 
 void ConfigMutableFields::LoadGaFields(const nlohmann::json& ga, LiveDeviceSettings& live, const std::string& path) {

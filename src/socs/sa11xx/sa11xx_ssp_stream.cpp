@@ -54,8 +54,8 @@ void Sa11xxSspStream::OnReady() {
         Settle(now);
         RefreshLine(now);
     });
-    dma_->RegisterPort(0xEu, &tx_port_);
-    dma_->RegisterPort(0xFu, &rx_port_);
+    dma_->RegisterPort(kTransmitSelect, &tx_port_);
+    dma_->RegisterPort(kReceiveSelect, &rx_port_);
     bit_->SetListener([this](uint64_t now) { BeforeClockChange(now); },
                       [this](uint64_t now) { AfterClockChange(now); });
     /* §11.12.9.4 (printed 11-158): SSE resets to 0; §11.12.9.3: "Clearing SSE resets the SSP's
@@ -369,6 +369,10 @@ bool Sa11xxSspStream::PushTick(uint64_t m, uint64_t& tick) const {
     const bool next = q < left;
     tick = load + (next ? fmt_.push_cont : fmt_.push_last);
     return true;
+}
+
+uint32_t Sa11xxSspStream::DdarValue(bool receive) const {
+    return (kDeviceAddress << 8) | ((receive ? kReceiveSelect : kTransmitSelect) << 4);
 }
 
 /* §11.12.12 SSSR (page 11-165): BSY "SSP is currently transmitting and/or receiving a frame"; TFS

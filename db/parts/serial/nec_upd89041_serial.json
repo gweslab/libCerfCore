@@ -1,0 +1,1 @@
+{ "name": "NEC µPD89041 serial port", "supported": true, "connections": [{ "board_family_ids": ["casio_j740"] }] }

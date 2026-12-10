@@ -1,0 +1,11 @@
+{
+  "unknown_name": true,
+  "supported": true,
+  "connections": [
+    {
+      "board_family_ids": [
+        "casio_jx530"
+      ]
+    }
+  ]
+}

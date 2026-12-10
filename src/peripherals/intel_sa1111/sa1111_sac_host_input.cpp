@@ -1,6 +1,5 @@
 #include "sa1111_sac_host_input.h"
 
-#include <cerfcore/core/byte_order.h>
 #include <cerfcore/core/cerf_emulator.h>
 #include <cerfcore/core/instance_threads.h>
 #include "../../core/board_parts.h"
@@ -49,10 +48,9 @@ void Sa1111SacHostInput::Take(uint8_t* dst, uint32_t words) {
     const bool heard  = mic_.Take(dst, kWordBytes * words) != 0u;
     const bool mic_on = switch_->MicrophoneOn();
     if (!mic_on) std::memset(dst, 0, kWordBytes * words);
-    samples_.resize(static_cast<size_t>(words) * kChannels);
-    for (size_t s = 0; s < samples_.size(); ++s) samples_[s] = static_cast<int16_t>(cerf::le::U16(dst, 2u * s));
-    const bool delivered = codec_->ApplyCapture(samples_.data(), words, format_);
-    for (size_t s = 0; s < samples_.size(); ++s) cerf::le::Put16(dst + 2u * s, static_cast<uint16_t>(samples_[s]));
+    int16_t*   samples   = pcm_.Decode(dst, static_cast<size_t>(words) * kChannels);
+    const bool delivered = codec_->ApplyCapture(samples, words, format_);
+    pcm_.Encode(dst);
     if (heard && mic_on && delivered) emu_.Get<AudioActivity>().MarkRx();
 }
 

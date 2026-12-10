@@ -4,9 +4,11 @@
 
 #include <cerfcore/core/service.h>
 #include "../../host/paced_wave_out.h"
+#include "../../host/pcm16_block.h"
 #include "sa11xx_audio_config.h"
 #include "sa11xx_dma_clients.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -28,7 +30,7 @@ public:
 
 protected:
     virtual Sa11xxAudioConfig AudioConfig() const = 0;
-    virtual bool              OutputMuted() const { return false; }
+    virtual bool              ConvertOutput(int16_t*, size_t) { return true; }
 
 private:
     bool Matches(uint32_t ddar) const { return (ddar & cfg_.ddar_mask) == cfg_.ddar_value; }
@@ -37,6 +39,7 @@ private:
     Sa11xxAudioConfig    cfg_{};
     PacedWaveOut         out_;
     std::vector<uint8_t> block_;
+    Pcm16Block           pcm_;
     uint32_t             rate_   = 0;
     bool                 active_ = false;
 };

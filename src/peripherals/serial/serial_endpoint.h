@@ -16,6 +16,7 @@ public:
     /* Bound once by the card before any traffic; the personality keeps the
        reference to push RX bytes and assert modem-status lines. */
     void BindUart(SerialLine& uart) { uart_ = &uart; }
+    void UnbindUart() { uart_ = nullptr; }
 
     /* Guest wrote `n` bytes to THR (already de-FIFO'd by the UART). The modem
        parses these as AT / forwards them over PPP; GPS ignores them. */

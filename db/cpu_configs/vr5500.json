@@ -13,6 +13,7 @@
     "watch": true,
     "parity_registers": "vr5000_parity",
     "vr41xx_power_modes": false,
+    "power_mode_sets_ie": false,
     "mips16": false,
     "mips16_syscall": false,
     "tx39_multiply_add": false,

@@ -16,6 +16,9 @@ public:
     virtual const ParsedTOCentry*  FindModule(const char* name) = 0;
     virtual bool KernelSubsystemVersion(uint16_t& major, uint16_t& minor) = 0;
     virtual void Patch(uint32_t pa, std::span<const uint8_t> bytes) = 0;
+    virtual uint32_t ReadWord(uint32_t pa);
+    virtual uint16_t ReadHalf(uint32_t pa);
+    virtual uint8_t  ReadByte(uint32_t pa);
 
     void PatchWord(uint32_t pa, uint32_t value);
     void RestoreOnEveryReset(uint32_t pa, uint32_t length);

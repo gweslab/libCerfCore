@@ -15,7 +15,7 @@ namespace cerfcore {
 class StateReader;
 class StateWriter;
 
-enum class MachineEventKind : uint8_t { kAdded, kChanged, kInserted, kEjected, kFailed };
+enum class MachineEventKind : uint8_t { kAdded, kChanged, kInserted, kEjected, kFailed, kRemoved };
 
 struct MachineEvent {
     MachineEventKind kind   = MachineEventKind::kChanged;
@@ -32,12 +32,18 @@ public:
     using Listener = std::function<void(const MachineEvent&)>;
 
     void Add(MachineObject* object, MachineObject* parent = nullptr);
+    void Remove(MachineObject* object);
 
     std::vector<MachineObject*> Roots();
     std::vector<MachineObject*> Children(const MachineObject* parent);
     MachineObject*              Parent(const MachineObject* object);
     std::vector<std::string>    PathOf(const MachineObject* object);
     MachineObject*              Find(const std::vector<std::string>& path);
+
+    template <class T>
+    T* FindAs(const std::vector<std::string>& path) {
+        return dynamic_cast<T*>(Find(path));
+    }
 
     void Subscribe(Listener listener);
 

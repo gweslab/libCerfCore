@@ -1,0 +1,33 @@
+{
+  "name": "Casio JX530",
+  "board_family_ids": [
+    "casio_jx530"
+  ],
+  "panels": [
+    {
+      "side": "top",
+      "align": "center",
+      "width": 0.3,
+      "height": 0.08,
+      "content": {},
+      "indicators": [
+        { "lamp": { "object": ["charge_led"] }, "x": 0.3, "y": 0.5, "size": 0.5 },
+        { "lamp": { "object": ["notification_led"] }, "x": 0.7, "y": 0.5, "size": 0.5 }
+      ]
+    },
+    {
+      "side": "bottom",
+      "align": "center",
+      "width": 1.0,
+      "height": 0.4,
+      "content": "jx530_keys"
+    },
+    {
+      "side": "left",
+      "align": "start",
+      "width": 0.2,
+      "height": 0.46,
+      "content": "jx530_side_keys"
+    }
+  ]
+}

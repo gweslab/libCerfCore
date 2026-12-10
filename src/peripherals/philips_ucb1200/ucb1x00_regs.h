@@ -60,8 +60,26 @@ constexpr uint16_t kAdcInpAd0  = 4u << 2;
 constexpr uint16_t kAdcDataShift = 5;
 constexpr uint16_t kAdcDataMask  = 0x3FFu;
 
+constexpr uint8_t kRegTelCtlA = 0x05;
 constexpr uint8_t kRegTelCtlB = 0x06;
+constexpr uint8_t kRegAudCtlA = 0x07;
 constexpr uint8_t kRegAudCtlB = 0x08;
+
+constexpr uint16_t kTelCtlABit7    = 1u << 7;
+constexpr uint16_t kTelAtt         = 1u << 6;
+constexpr double   kTelInputStepDb = 6.0;
+
+constexpr unsigned kAudGainShift  = 7;
+constexpr uint16_t kAudGainMask   = 0x1Fu;
+constexpr double   kAudGainStepDb = 1.5;
+constexpr uint16_t kAudAttMask    = 0x1Fu;
+constexpr uint16_t kAudSlotBits   = 0xFFF0u;
+constexpr uint16_t kTelInSlotBits = 0xFFFCu;
+
+constexpr double AudioAttenuationDb(uint16_t code) {
+    const double digital_db[4] = {0.0, 24.0, 48.0, 48.0};
+    return 3.0 * (code & 7u) + digital_db[(code >> 3) & 3u];
+}
 constexpr uint8_t kRegMode    = 0x0D;
 
 /* UCB1300 datasheet p.50: TEL_CLIP_STAT reg 6 bit 4, AUD_CLIP_STAT reg 8 bit 6, set by

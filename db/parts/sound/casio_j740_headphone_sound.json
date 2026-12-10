@@ -1,0 +1,1 @@
+{ "name": "Headphone audio output", "supported": true, "connections": [{ "board_family_ids": ["casio_j740"] }] }

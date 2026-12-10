@@ -17,6 +17,8 @@ constexpr uint16_t kIdUcb1200 = 0x1004u;
 constexpr uint16_t kResetTelDiv = 16u;
 constexpr uint16_t kResetAudDiv = 6u;
 
+constexpr uint16_t kAudioGainSteps = 15u;
+
 class Ucb1200 : public Ucb1x00Codec {
 public:
     using Ucb1x00Codec::Ucb1x00Codec;
@@ -33,6 +35,10 @@ protected:
         r[5] = kResetTelDiv;
         r[7] = kResetAudDiv;
         return r;
+    }
+
+    std::optional<AudioLevels> KnownAudioLevels() const override {
+        return AudioLevels{kAudioGainSteps, true, false};
     }
 };
 

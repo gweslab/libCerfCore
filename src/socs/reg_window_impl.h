@@ -18,7 +18,7 @@ namespace cerfcore {
 
 namespace cerf_reg_window_detail {
 
-constexpr uint32_t kMaxRegs = 36u;
+constexpr uint32_t kMaxRegs = 128u;
 
 enum class ReadKind : uint8_t {
     kFatal,
@@ -65,7 +65,7 @@ struct RegWindowModel {
     bool          word_pairs;
     RegSpec reg[kMaxRegs];
     uint32_t      reg_bytes = 2u;
-    bool          word_access_only = false;
+    bool          word_slots       = false;
     bool          byte_lanes       = false;
 };
 
@@ -108,18 +108,18 @@ public:
     uint32_t MmioSize() const override { return M.size; }
 
     uint16_t ReadHalf(uint32_t addr) override {
-        if constexpr (M.reg_bytes != 2u || M.word_access_only) {
+        if constexpr (M.reg_bytes != 2u) {
             this->HaltUnsupportedAccess("ReadHalf", addr, 0);
         } else {
-            return ReadRegister(addr, GuestAccess{addr, 0u});
+            return ReadRegister(addr, GuestAccess{addr, 0u, 0u, &kHalfAccessNames});
         }
     }
 
     void WriteHalf(uint32_t addr, uint16_t value) override {
-        if constexpr (M.reg_bytes != 2u || M.word_access_only) {
+        if constexpr (M.reg_bytes != 2u) {
             this->HaltUnsupportedAccess("WriteHalf", addr, value);
         } else {
-            WriteRegister(addr, value, GuestAccess{addr, value});
+            WriteRegister(addr, value, GuestAccess{addr, value, 0u, &kHalfAccessNames});
         }
     }
 
@@ -174,7 +174,7 @@ public:
 
 protected:
     uint32_t ReadWordAsHalves(uint32_t addr) override {
-        if constexpr (M.word_access_only) {
+        if constexpr (M.word_slots) {
             PairLow(addr, "ReadWord", 0u);
             const uint32_t lo = ReadRegister(addr, GuestAccess{addr, 0u, 0u});
             return lo | (static_cast<uint32_t>(ReadRegister(addr + 2u, GuestAccess{addr, 0u, 16u})) << 16);
@@ -184,7 +184,7 @@ protected:
     }
 
     void WriteWordAsHalves(uint32_t addr, uint32_t value) override {
-        if constexpr (M.word_access_only) {
+        if constexpr (M.word_slots) {
             PairLow(addr, "WriteWord", value);
             WriteRegister(addr, static_cast<uint16_t>(value), GuestAccess{addr, value, 0u});
             WriteRegister(addr + 2u, static_cast<uint16_t>(value >> 16), GuestAccess{addr, value, 16u});
@@ -218,7 +218,7 @@ protected:
     }
     virtual uint16_t SampleRegister(uint32_t i, uint32_t addr) {
         (void)i;
-        this->HaltUnsupportedAccess(kNames.read, addr, 0);
+        Peripheral::HaltUnsupportedAccess(kNames.read, addr, 0);
     }
     virtual void WriteHooked(uint32_t i, uint32_t addr, uint16_t value) {
         (void)i;
@@ -250,7 +250,7 @@ protected:
     Lock lock_;
 
 private:
-    static constexpr const RegAccessNames& kNames = M.word_access_only ? kWordAccessNames
+    static constexpr const RegAccessNames& kNames = M.word_slots ? kWordAccessNames
                                                     : M.reg_bytes == 1u ? kByteAccessNames
                                                                         : kHalfAccessNames;
 

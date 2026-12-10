@@ -10,6 +10,10 @@
 #include <mutex>
 #include <vector>
 
+namespace cerfengine {
+class GuestEngine;
+}
+
 namespace cerfcore {
 
 class BootSleep;
@@ -135,6 +139,7 @@ private:
     SleepResumeVectorProvider* resume_vector_provider_ = nullptr;
     BootSleep*                 boot_sleep_             = nullptr;
     GuestCpuReset*             reset_                  = nullptr;
+    cerfengine::GuestEngine*   guest_                  = nullptr;
     bool                       power_on_wake_          = false;
     bool                       idled_since_boot_       = false;
     bool                       in_boot_sleep_          = false;

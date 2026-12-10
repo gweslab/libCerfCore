@@ -1,4 +1,4 @@
-#include "../../socs/vr4121/vr4121_bcu_board.h"
+#include "../../socs/vr41xx/vr41xx_bcu_board.h"
 
 #include <cerfcore/core/cerf_emulator.h>
 #include "../../socs/vr41xx/vr41xx_bcu_regs.h"
@@ -21,9 +21,9 @@ uint32_t ExpansionBankBytes(uint32_t card_bytes, uint32_t index) {
     return card_bytes > below ? std::min(card_bytes - below, kIbmWorkpadZ50DramBankBytes) : 0u;
 }
 
-class IbmWorkpadZ50Vr4121BcuBoard : public Vr4121BcuBoard {
+class IbmWorkpadZ50Vr4121BcuBoard : public Vr41xxBcuBoard {
 public:
-    using Vr4121BcuBoard::Vr4121BcuBoard;
+    using Vr41xxBcuBoard::Vr41xxBcuBoard;
 
     bool ShouldRegister() override {
         return emu_.Get<BoardContext>().GetBoardFamilyId() == BoardFamilyId::IbmWorkpadZ50;
@@ -31,10 +31,10 @@ public:
 
     bool Sdram() const override { return false; }
 
-    std::optional<Vr4121DramWiring> DramWiring() const override {
+    std::optional<Vr41xxDramWiring> DramWiring() const override {
         const uint32_t card = emu_.Get<BoardConfig>().SelectedBytes(BoardConfigParamId::DramCard);
-        return Vr4121DramWiring{ true, { kIbmWorkpadZ50DramBankBytes, 0u, ExpansionBankBytes(card, 0u),
-                                         ExpansionBankBytes(card, 1u) } };
+        return Vr41xxDramWiring{ { kIbmWorkpadZ50DramBankBytes, 0u, ExpansionBankBytes(card, 0u),
+                                   ExpansionBankBytes(card, 1u) } };
     }
 
     std::vector<Vr41xxBcuBootWrite> KernelEntryWrites() const override {
@@ -43,11 +43,11 @@ public:
         };
     }
 
-    std::optional<Vr4121Revision> Revision() const override { return Vr4121Revision{ 0u, 0u }; }
+    std::optional<Vr41xxRevision> Revision() const override { return Vr41xxRevision{ 0u, 0u }; }
 };
 
 }
 
-REGISTER_SERVICE_AS(IbmWorkpadZ50Vr4121BcuBoard, Vr4121BcuBoard);
+REGISTER_SERVICE_AS(IbmWorkpadZ50Vr4121BcuBoard, Vr41xxBcuBoard);
 
 }

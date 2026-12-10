@@ -1,0 +1,1 @@
+{ "name": "CR2032 backup battery", "supported": false, "chemistry": "lithium", "connections": [{ "board_family_ids": ["casio_jx530"] }] }

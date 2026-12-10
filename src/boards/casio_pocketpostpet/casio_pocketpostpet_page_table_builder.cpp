@@ -2,6 +2,7 @@
 
 #include <cerfcore/core/cerf_emulator.h>
 #include <cerfcore/boards/board_context.h>
+#include "../../socs/vr4121/vr4121_dram_area.h"
 #include "casio_pocketpostpet_family_id.h"
 
 #include <cstdint>
@@ -13,7 +14,6 @@ namespace {
 /* DRAM Area PA 0x00000000-0x07FFFFFF (VR4121 UM Fig 6-8); ROMHDR ulRAMStart/ulRAMEnd
    place this board's populated DRAM at kseg0 0x80000000, 8 MB. */
 constexpr uint32_t kDramVaBase = 0x80000000u;
-constexpr uint32_t kDramPaBase = 0x00000000u;
 constexpr uint32_t kDramSize   = 0x00800000u;   /* 8 MB (ROMHDR ulRAMEnd 0x80800000) */
 
 /* ROM Area (incl. Boot ROM) PA 0x18000000-0x1FFFFFFF (VR4121 UM Fig 6-8). The CE XIP
@@ -28,7 +28,7 @@ class CasioPocketpostpetPageTableBuilder : public UnmappedWindowDramRomPageTable
 public:
     explicit CasioPocketpostpetPageTableBuilder(CerfEmulator& emu)
         : UnmappedWindowDramRomPageTableBuilder(emu, {
-              { kDramVaBase, kDramPaBase, kDramSize }, 0u, kDramSize,
+              { kDramVaBase, kVr4121DramPaBase, kDramSize }, 0u, kDramSize,
           }, { kRomVaBase, kRomPaBase, kRomSize }) {}
 
     bool ShouldRegister() override {

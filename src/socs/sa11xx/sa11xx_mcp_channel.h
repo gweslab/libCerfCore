@@ -49,6 +49,7 @@ public:
     uint32_t ReadData(uint64_t now);
     bool     LineLevel() const;
     bool     NextRise(uint64_t& tick) const;
+    uint32_t DdarValue(bool receive) const;
 
     void Save(StateWriter& w);
     void Restore(StateReader& r);

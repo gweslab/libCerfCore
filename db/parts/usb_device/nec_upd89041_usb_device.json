@@ -1,0 +1,1 @@
+{ "name": "NEC µPD89041 USB function", "supported": true, "connections": [{ "board_family_ids": ["casio_j740"] }] }

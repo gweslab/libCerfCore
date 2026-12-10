@@ -35,6 +35,8 @@ protected:
 
     std::array<uint16_t, 16> PowerOnRegs() const override { return {}; }
 
+    std::optional<AudioLevels> KnownAudioLevels() const override { return std::nullopt; }
+
     uint16_t AdcCrReadBack(uint16_t written) const override {
         return static_cast<uint16_t>(written | kAdcCrPollBits);
     }

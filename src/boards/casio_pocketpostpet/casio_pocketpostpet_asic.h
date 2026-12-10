@@ -5,6 +5,7 @@
 #include "../../lcd/display_size_latch.h"
 #include <cerfcore/core/callback_list.h>
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <vector>
@@ -119,11 +120,11 @@ private:
 
     /* serial.dll sub_1332BB0 RMWs bit3 of 0x1000 + 0x1002 (0x1002 read @0x1332BD4, lh);
        nk.exe sub_9F0B8720 power-down also writes 0x1000. */
-    uint16_t reg_1000_ = 0;
+    std::atomic<uint16_t> reg_1000_{0};
     /* StartUp (0x9F0B5BCC) 0x1002=0x108, 0x1010=3, 0x1134=0; display-init sub_9F0B6E78
        0x7A2/0x7A4/0x7A0, 0x40A posted-write flush, 0x406 3-wire DAC (RMW'd by power-down). */
     uint16_t reg_1002_ = 0;
-    uint16_t reg_1010_ = 0;
+    std::atomic<uint16_t> reg_1010_{0};
     uint16_t reg_1134_ = 0;
     CallbackList<> audio_control_listeners_;
     uint16_t reg_7a0_  = 0;
@@ -145,8 +146,8 @@ private:
 
     /* Display-enable control pair: ddi.dll sub_1380C50/sub_1381C54 RMW bit0 of 0xA00 (&=~1)
        and 0xA02 (|=1); nk.exe power-down sub_9F0B8720 writes 0xA00=1. Stored R/W. */
-    uint16_t reg_0A00_ = 0;
-    uint16_t reg_0A02_ = 0;
+    std::atomic<uint16_t> reg_0A00_{0};
+    std::atomic<uint16_t> reg_0A02_{0};
     DisplaySizeLatch size_latch_;
 
     /* pcmcia.dll card-controller socket-init sub_1355CF0 / deinit sub_1355DC4:

@@ -1,21 +1,25 @@
 #include "cerf_virt_color_scheme.h"
 #include <cerfcore/peripherals/cerf_virt/cerf_virt_color_scheme_regs.h>
-#include <cerfcore/peripherals/cerf_virt/guest_color_schemes.h>
 
 #include "../peripheral_dispatcher.h"
 #include <cerfcore/boards/board_context.h>
 #include <cerfcore/core/cerf_emulator.h>
-#include <cerfcore/core/fatal.h>
 #include <cerfcore/core/device_config.h>
 #include <cerfcore/core/log.h>
 #include <cerfcore/socs/guest_cpu_reset.h>
 #include <cerfcore/state/state_stream.h>
 
-#include <string>
-
 namespace cerfcore {
 
 REGISTER_SERVICE(CerfVirtColorScheme);
+
+namespace {
+
+uint32_t ColorRef(uint32_t rgb) {
+    return ((rgb >> 16) & 0xFFu) | (rgb & 0xFF00u) | ((rgb & 0xFFu) << 16);
+}
+
+}
 
 bool CerfVirtColorScheme::ShouldRegister() {
     return emu_.Get<DeviceConfig>().guest_additions;
@@ -29,22 +33,13 @@ void CerfVirtColorScheme::OnReady() {
 }
 
 void CerfVirtColorScheme::ApplyFromConfig() {
-    const auto         live = emu_.Get<DeviceConfig>().Live();
-    const std::string& key  = live->guest_additions_color_scheme;
-    count_   = 0;
-    present_ = false;
-    if (key.empty()) return;
-
-    const GuestColorScheme* scheme = FindGuestColorScheme(key);
-    if (!scheme) {
-        emu_.Get<Fatal>().Die("unknown --ga-color-scheme key '%s'", key.c_str());
-    }
-    count_ = scheme->count;
-    for (uint32_t i = 0; i < count_; ++i)
-        entries_[i] = scheme->entries[i];
-    present_ = true;
-    LOG(GuestAdditions, "color scheme override: '%s' published (%u entries)",
-        key.c_str(), count_);
+    const auto                   live   = emu_.Get<DeviceConfig>().Live();
+    const std::vector<uint32_t>& colors = live->guest_additions_color_scheme;
+    entries_.fill(0u);
+    count_   = static_cast<uint32_t>(colors.size());
+    present_ = count_ != 0u;
+    for (uint32_t i = 0; i < count_; ++i) entries_[i] = ColorRef(colors[i]);
+    if (present_) LOG(GuestAdditions, "color scheme override published (%u entries)\n", count_);
 }
 
 uint32_t CerfVirtColorScheme::MmioBase() const {

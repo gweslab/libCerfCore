@@ -61,14 +61,16 @@ void Vr41xxAiuSpeaker::WriteValidBits(uint16_t bits) {
 }
 
 void Vr41xxAiuSpeaker::Convert() {
-    int sample = 0;
+    int  sample  = 0;
+    bool audible = false;
     if (sodatv_) {
-        if (Audible()) sample = (static_cast<int>(sodat_ & kDataMask) - kMidScale) * 64;
+        audible = Audible();
+        if (audible) sample = (static_cast<int>(sodat_ & kDataMask) - kMidScale) * 64;
         sodatv_ = false;
     } else if (primed_) {
         host_.RaiseAiuInt(kSidleIntr);
     }
-    out_.Append16(static_cast<uint16_t>(static_cast<int16_t>(sample)));
+    out_.Append16(static_cast<uint16_t>(static_cast<int16_t>(sample)), audible);
     if (sdmav_) {
         sodat_  = sdmadat_;
         sodatv_ = true;

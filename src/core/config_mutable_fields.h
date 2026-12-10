@@ -5,7 +5,11 @@
 
 #include <nlohmann/json.hpp>
 
+#include <cstddef>
+#include <cstdint>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace cerfcore {
 
@@ -29,6 +33,10 @@ public:
     void LoadHud(const nlohmann::json& root, LiveDeviceSettings& live, const std::string& path);
     void LoadShaders(const nlohmann::json& root, LiveDeviceSettings& live, const std::string& path);
     void LoadAll(const nlohmann::json& root, LiveDeviceSettings& live, const std::string& path);
+
+private:
+    std::optional<std::vector<uint32_t>> ReadGaRgbColors(const nlohmann::json& ga, const char* key, size_t max_colors,
+                                                         const std::string& path);
 };
 
 }

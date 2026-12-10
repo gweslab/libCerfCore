@@ -8,6 +8,7 @@
 #include <cerfcore/host/guest_power_notifier.h>
 #include <cerfcore/state/emulation_freeze.h>
 #include "../execution/engine_bridge.h"
+#include "reset_switch.h"
 
 #include <cerfengine/unwind_rollback.h>
 
@@ -24,9 +25,14 @@ void GuestCpuReset::SetCauseLatch(ResetCauseLatch* latch) {
     latch_ = latch;
 }
 
+void GuestCpuReset::SoftReset() {
+    if (auto* reset_switch = emu_.TryGet<ResetSwitch>()) reset_switch->Press();
+    else                                                 WarmReset();
+}
+
 void GuestCpuReset::WarmResetFromHost() {
     auto frozen = emu_.Get<EmulationFreeze>().WorkerSection();
-    WarmReset();
+    SoftReset();
 }
 
 void GuestCpuReset::Request(ResetLineKind kind) {

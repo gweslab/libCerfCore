@@ -78,7 +78,7 @@ struct LiveDeviceSettings {
 
     std::map<std::string, BoardConfigEntry, std::less<>> board_config;
 
-    std::string           guest_additions_color_scheme;
+    std::vector<uint32_t> guest_additions_color_scheme;
     int32_t               guest_additions_font_size            = 0;
     bool                  guest_additions_font_size_set        = false;
     bool                  guest_additions_cleartype            = false;
@@ -139,6 +139,8 @@ struct DeviceConfig : public Service {
     std::string              rom_lumia800_qcn;
 
     std::string              rom_velo1_rom_upgrade_card;
+
+    std::string              rom_be300_restore_image;
 
     std::string storage_nand   = DefaultStorageFileName(config_key::kStorageNand);
     std::string storage_hdd    = DefaultStorageFileName(config_key::kStorageHdd);

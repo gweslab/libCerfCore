@@ -3,8 +3,8 @@
   "soc_id": "vr4102",
   "device_year": 1997,
   "board_config": {
-    "rtc_host_sync": { "default": "on", "values": ["on", "off"] },
-    "rtc_start_year": { "default": "1850", "values": ["1850", "1900", "1901", "1950", "1970", "2003", "2010"] }
+    "rtc_host_sync": { "default": "on" },
+    "rtc_start_year": { "default": "1850" }
   },
   "notes": [],
   "ga_color_depth": 8,

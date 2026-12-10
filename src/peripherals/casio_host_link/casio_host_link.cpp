@@ -2,6 +2,7 @@
 
 #include <cerfcore/boards/board_context.h>
 #include "../../boards/casio_cassiopeia_a10/casio_cassiopeia_a10_family_id.h"
+#include "../../boards/casio_jx530/casio_jx530_family_id.h"
 #include "../../boards/casio_pocketpostpet/casio_pocketpostpet_family_id.h"
 #include "../../boards/casio_tomcat/casio_tomcat_family_id.h"
 #include <cerfcore/core/cerf_emulator.h>
@@ -39,7 +40,7 @@ public:
         if (!bd) return false;
         const auto b = bd->GetBoardFamilyId();
         return b == BoardFamilyId::CasioPocketpostpet || b == BoardFamilyId::CasioTomcat ||
-               b == BoardFamilyId::CasioCassiopeiaA10;
+               b == BoardFamilyId::CasioCassiopeiaA10 || b == BoardFamilyId::CasioJx530;
     }
     void OnReady() override {
         emu_.Get<GuestCpuReset>().RegisterResetListener([this](ResetLineKind) { probe_ = 0u; });

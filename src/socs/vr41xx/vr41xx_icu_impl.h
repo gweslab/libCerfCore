@@ -199,7 +199,7 @@ public:
             case kOffMsysint2: msysint2_ = Masked(value, M.msysint2_writable); RecomputeLocked(); return;
             case kOffMgiuh:    mgiuh_    = Masked(value, M.mgiuh_writable);    RecomputeLocked(); return;
             case kOffMfir:     mfir_     = Masked(value, M.mfir_writable);     RecomputeLocked(); return;
-            default: WriteHalf2Ext(off, value); return;
+            default: WriteHalf2Ext(off, value); RecomputeLocked(); return;
         }
     }
 
@@ -213,6 +213,11 @@ public:
         std::lock_guard<std::mutex> lk(mtx_);
         if (level) sysint2_direct_ |= bit;
         else       sysint2_direct_ = static_cast<uint16_t>(sysint2_direct_ & ~bit);
+        RecomputeLocked();
+    }
+    void SetScuSource(bool level) override {
+        std::lock_guard<std::mutex> lk(mtx_);
+        scu_ = level;
         RecomputeLocked();
     }
     void SetGiuLow(uint16_t bits) override {
@@ -289,6 +294,9 @@ protected:
     virtual void ApplyResetExtLocked() {}
     virtual void SaveStateExtLocked(StateWriter&) {}
     virtual void RestoreStateExtLocked(StateReader&) {}
+    virtual uint16_t Sysint2ExtLocked() const { return 0u; }
+
+    bool ScuLevelLocked() const { return scu_; }
 
 private:
     static uint16_t Masked(uint16_t value, uint16_t writable) {
@@ -319,7 +327,7 @@ private:
     }
 
     uint16_t ComputeSysint2Locked() const {
-        uint16_t s = static_cast<uint16_t>(sysint2_direct_ & M.s2_direct);
+        uint16_t s = static_cast<uint16_t>((sysint2_direct_ & M.s2_direct) | Sysint2ExtLocked());
         if (firint_  & mfir_)  s |= kS2Fir;
         if (M.s1_serial == 0u && (dsiuint_ & mdsiu_)) s |= kS2Dsiu;
         return s;
@@ -369,6 +377,7 @@ private:
              mkiu_  = 0, mdsiu_ = 0, mfir_ = 0;
 
     uint16_t sysint1_direct_ = 0, sysint2_direct_ = 0;
+    bool     scu_ = false;
     uint16_t msysint1_ = 0, msysint2_ = 0, nmireg_ = 0, softint_ = 0;
     bool     kiu_undefined_ = false;
 };

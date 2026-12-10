@@ -2,8 +2,8 @@
   "name": "Askey PC3xx",
   "soc_id": "pxa255",
   "board_config": {
-    "rtc_host_sync": { "default": "on", "values": ["on", "off"] },
-    "rtc_start_year": { "default": "2003", "values": ["1900", "1901", "1950", "1970", "2003", "2010"] }
+    "rtc_host_sync": { "default": "on" },
+    "rtc_start_year": { "default": "2003" }
   },
   "notes": ["Stock video: visual artifacts present"],
   "ga_color_depth": 24,

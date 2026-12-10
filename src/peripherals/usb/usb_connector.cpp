@@ -5,14 +5,17 @@
 #include <cerfcore/state/emulation_freeze.h>
 #include <cerfcore/state/state_stream.h>
 #include "../../core/deferred_jobs.h"
+#include "ford_sync_gen2_usb_flasher.h"
+#include "usb_wall_charger.h"
+#include "usbip_host.h"
 
 #include <utility>
 
 namespace cerfcore {
 
-UsbConnector::UsbConnector(CerfEmulator& emu, ObjectIdentity identity, DevicePort device,
-                           std::vector<UsbHostType> types)
-    : emu_(emu), identity_(std::move(identity)), device_(std::move(device)), types_(std::move(types)),
+UsbConnector::UsbConnector(CerfEmulator& emu, ObjectIdentity identity, DevicePort device)
+    : emu_(emu), identity_(std::move(identity)), device_(std::move(device)),
+      types_{UsbIpHost::Type(emu), UsbWallCharger::Type(), FordSyncGen2UsbFlasher::Type(emu)},
       gap_(emu, [this] { GapClosed(); }) {}
 
 UsbHostLink& UsbConnector::Link() {
@@ -48,16 +51,6 @@ std::shared_ptr<UsbHost> UsbConnector::LinkHost() const {
 
 void UsbConnector::OnShutdown() {
     if (std::shared_ptr<UsbHost> host = Host()) host->Close();
-}
-
-void UsbConnector::PostRestore() {
-    gap_.PostRestore();
-    bool resume = false;
-    {
-        std::lock_guard<std::mutex> lk(mtx_);
-        resume = resume_link_;
-    }
-    if (resume) Link().Resume();
 }
 
 const UsbHostType* UsbConnector::FindType(const std::string& type_id) const {
@@ -149,14 +142,25 @@ void UsbConnector::Plug(const UsbHostType& type, const std::string& text) {
     ReportInserted();
 }
 
-void UsbConnector::Eject() {
+bool UsbConnector::CloseHost() {
     std::shared_ptr<UsbHost> old = Host();
-    if (!old) return;
+    if (!old) return false;
     old->Close();
+    return true;
+}
+
+void UsbConnector::Eject() {
+    if (!CloseHost()) return;
     {
         auto frozen = emu_.Get<EmulationFreeze>().WorkerSection();
         SetHost(nullptr);
     }
+    ReportEjected();
+}
+
+void UsbConnector::EjectFrozen() {
+    if (!CloseHost()) return;
+    SetHost(nullptr);
     ReportEjected();
 }
 
@@ -272,6 +276,8 @@ void UsbConnector::RestoreObjectState(StateReader& r) {
     if (current && current != host) ReportEjected();
     if (host && current != host) ReportInserted();
     if (failure.reason) Failed(failure.reason, failure.code, failure.subject);
+    gap_.PostRestore();
+    if (resume) Link().Resume();
 }
 
 }

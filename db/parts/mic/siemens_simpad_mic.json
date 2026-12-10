@@ -1,5 +1,6 @@
 {
   "unknown_name": true,
-  "supported": false,
+  "supported": true,
+  "host_level_gain_db": 24.0,
   "connections": [{ "board_ids": ["simpad_sl4", "simpad_slc", "swisscom_wp50", "t_sinus_pad"] }]
 }

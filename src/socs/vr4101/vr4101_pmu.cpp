@@ -26,7 +26,6 @@ constexpr Vr41xxPmuModel kModel = {
     .int_cold_cause           = 0x0010u,
     .int_power_wake           = 0x0001u,
     .cnt_write_zero           = 0xFF78u,
-    .cnt_write_one            = 0u,
     .int_held_on_reset        = 0xFFFFu,
     .int_watchdog_cause       = 0x0004u,
     .power_holds_wake_factors = false,

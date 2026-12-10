@@ -1,0 +1,6 @@
+{
+  "id": "eeprom",
+  "name": "EEPROM",
+  "board_family_ids": ["casio_j740"],
+  "formats": ["img"]
+}

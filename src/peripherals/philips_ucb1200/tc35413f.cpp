@@ -26,6 +26,8 @@ protected:
     uint16_t DeviceId() const override { return kIdTc35413f; }
 
     std::array<uint16_t, 16> PowerOnRegs() const override { return {}; }
+
+    std::optional<AudioLevels> KnownAudioLevels() const override { return std::nullopt; }
 };
 
 }

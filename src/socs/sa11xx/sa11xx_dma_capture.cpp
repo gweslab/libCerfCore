@@ -8,7 +8,7 @@
 #include "../../host/audio_activity.h"
 #include "sa11xx_dma.h"
 
-#include <vector>
+#include <cstddef>
 
 namespace cerfcore {
 
@@ -26,9 +26,11 @@ bool Sa11xxDmaCapture::FillReceived(uint32_t ddar, uint32_t pa, uint32_t bytes,
     if ((ddar & cfg_.ddar_mask) != cfg_.ddar_value) return false;
     const uint32_t rate = static_cast<uint32_t>(word_rate.Scaled(1u, cfg_.channels).RoundedHz());
     mic_.Request(rate, cfg_.channels, cfg_.bits_per_sample);
-    std::vector<uint8_t> data(bytes, 0u);
-    const size_t taken = mic_.Take(data.data(), bytes);
-    emu_.Get<EmulatedMemory>().CopyIn(pa, data.data(), bytes);
+    data_.assign(bytes, 0u);
+    const size_t taken = mic_.Take(data_.data(), bytes);
+    ConvertInput(pcm_.Decode(data_.data(), bytes / sizeof(int16_t)), pcm_.Count());
+    pcm_.Encode(data_.data());
+    emu_.Get<EmulatedMemory>().CopyIn(pa, data_.data(), bytes);
     if (taken != 0u) emu_.Get<AudioActivity>().MarkRx();
     return true;
 }

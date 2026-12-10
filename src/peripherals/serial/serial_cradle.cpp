@@ -3,10 +3,11 @@
 #include "modem_personality.h"
 #include "serial_endpoint.h"
 #include "serial_host_links.h"
-#include "serial_line.h"
 #include "serial_link_commands.h"
+#include "../targus_stowaway/stowaway_keyboard.h"
 
 #include <cerfcore/core/cerf_emulator.h>
+#include <cerfcore/host/machine_object_tree.h>
 #include "../../core/deferred_jobs.h"
 #include <cerfcore/core/utf16.h>
 #include <cerfcore/state/emulation_freeze.h>
@@ -19,26 +20,30 @@ namespace cerfcore {
 
 namespace {
 
-constexpr char kModemName[]   = "Serial Modem";
-constexpr char kForwardName[] = "Serial Port Forwarder";
+constexpr char kModemName[]    = "Serial Modem";
+constexpr char kForwardName[]  = "Serial Port Forwarder";
+constexpr char kStowawayName[] = "Stowaway Keyboard";
 
 }
 
-SerialCradle::SerialCradle(CerfEmulator& emu, SerialLine& line, ObjectIdentity identity)
-    : emu_(emu), line_(line), identity_(std::move(identity)) {}
+SerialCradle::SerialCradle(CerfEmulator& emu, SerialEndpointPort& port, ObjectIdentity identity)
+    : emu_(emu), port_(port), identity_(std::move(identity)), keyboard_(emu) {}
 
 SerialCradle::~SerialCradle() = default;
 
 void SerialCradle::OnShutdown() {
-    std::lock_guard<std::mutex> lk(mtx_);
-    ++generation_;
-    shut_down_ = true;
-    if (endpoint_) {
-        line_.SetEndpoint(nullptr);
-        endpoint_->OnClose();
-        endpoint_.reset();
+    Plugged                         before = Plugged::None;
+    std::lock_guard<std::mutex>     plug(plug_mtx_);
+    std::unique_ptr<SerialEndpoint> retired;
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        ++generation_;
+        shut_down_ = true;
+        before     = plugged_;
+        UnseatLocked(SerialPlugCause::kLive, retired);
+        plugged_ = Plugged::None;
     }
-    plugged_ = Plugged::None;
+    Reseat(before, Plugged::None);
 }
 
 void SerialCradle::SaveCradleState(StateWriter& w) {
@@ -51,9 +56,11 @@ void SerialCradle::SaveCradleState(StateWriter& w) {
 }
 
 void SerialCradle::RestoreCradleState(StateReader& r) {
-    Plugged         before = Plugged::None;
-    Plugged         after  = Plugged::None;
-    HostSideFailure failure;
+    Plugged                         before = Plugged::None;
+    Plugged                         after  = Plugged::None;
+    HostSideFailure                 failure;
+    std::lock_guard<std::mutex>     plug(plug_mtx_);
+    std::unique_ptr<SerialEndpoint> retired;
     {
         std::lock_guard<std::mutex> lk(mtx_);
         uint8_t k = 0;
@@ -63,18 +70,29 @@ void SerialCradle::RestoreCradleState(StateReader& r) {
         std::u16string link(n, u'\0');
         if (n) r.ReadBytes("link", link.data(), n * sizeof(char16_t));
         before  = plugged_;
-        failure = SetPluggedLocked(static_cast<Plugged>(k), Utf16ToUtf8(link), false);
+        failure = SetPluggedLocked(static_cast<Plugged>(k), Utf16ToUtf8(link), SerialPlugCause::kRestore, retired);
         after   = plugged_;
     }
+    Reseat(before, after);
     Announce(before, after, std::move(failure));
 }
 
-HostSideFailure SerialCradle::SetPluggedLocked(Plugged plugged, std::string link, bool power_up) {
-    if (endpoint_) {
-        line_.SetEndpoint(nullptr);
-        endpoint_->OnClose();
-        endpoint_.reset();
-    }
+void SerialCradle::Reseat(Plugged before, Plugged after) {
+    auto& tree = emu_.Get<MachineObjectTree>();
+    if (before == Plugged::Stowaway) tree.Remove(&keyboard_);
+    if (after == Plugged::Stowaway) tree.Add(&keyboard_, this);
+}
+
+void SerialCradle::UnseatLocked(SerialPlugCause cause, std::unique_ptr<SerialEndpoint>& retired) {
+    if (endpoint_ == &keyboard_) keyboard_.Unplug(port_, cause);
+    else if (endpoint_) port_.Disconnect(*endpoint_, cause);
+    endpoint_ = nullptr;
+    retired   = std::move(owned_);
+}
+
+HostSideFailure SerialCradle::SetPluggedLocked(Plugged plugged, std::string link, SerialPlugCause cause,
+                                               std::unique_ptr<SerialEndpoint>& retired) {
+    UnseatLocked(cause, retired);
 
     plugged_ = plugged;
     link_    = std::move(link);
@@ -83,8 +101,13 @@ HostSideFailure SerialCradle::SetPluggedLocked(Plugged plugged, std::string link
 
     if (plugged == Plugged::None) return {};
 
+    if (plugged == Plugged::Stowaway) {
+        endpoint_ = &keyboard_;
+        keyboard_.Plug(port_, cause);
+        return {};
+    }
     if (plugged == Plugged::Modem) {
-        endpoint_ = std::make_unique<ModemPersonality>(emu_, "ppp:" + identity_.id);
+        owned_ = std::make_unique<ModemPersonality>(emu_, "ppp:" + identity_.id);
     } else {
         SerialHostLinks::Link made = emu_.Get<SerialHostLinks>().Make(link_);
         if (!made.endpoint) {
@@ -97,13 +120,12 @@ HostSideFailure SerialCradle::SetPluggedLocked(Plugged plugged, std::string link
         made.endpoint->SetOnBridgeDead([this, gen, jobs](const char* reason, uint32_t code) {
             jobs->Post([this, gen, reason, code] { ReportFailure(gen, reason, code); });
         });
-        facts_    = std::move(made.facts);
-        endpoint_ = std::move(made.endpoint);
+        facts_ = std::move(made.facts);
+        owned_ = std::move(made.endpoint);
     }
 
-    endpoint_->BindUart(line_);
-    if (power_up) endpoint_->OnOpen();
-    line_.SetEndpoint(endpoint_.get());
+    endpoint_ = owned_.get();
+    port_.Connect(*endpoint_, cause);
     return {};
 }
 
@@ -125,13 +147,18 @@ void SerialCradle::Replug(Plugged plugged, std::string link) {
             if (endpoint_) endpoint_->StopHostIo();
             gen = generation_;
         }
-        auto                        frozen = emu_.Get<EmulationFreeze>().WorkerSection();
-        std::lock_guard<std::mutex> lk(mtx_);
-        if (shut_down_) return;
-        if (generation_ != gen) continue;
-        before  = plugged_;
-        failure = SetPluggedLocked(plugged, std::move(link), true);
-        after   = plugged_;
+        auto                            frozen = emu_.Get<EmulationFreeze>().WorkerSection();
+        std::lock_guard<std::mutex>     plug(plug_mtx_);
+        std::unique_ptr<SerialEndpoint> retired;
+        {
+            std::lock_guard<std::mutex> lk(mtx_);
+            if (shut_down_) return;
+            if (generation_ != gen) continue;
+            before  = plugged_;
+            failure = SetPluggedLocked(plugged, std::move(link), SerialPlugCause::kLive, retired);
+            after   = plugged_;
+        }
+        Reseat(before, after);
         break;
     }
     Announce(before, after, std::move(failure));
@@ -143,14 +170,23 @@ void SerialCradle::UnplugAt(uint64_t gen) {
         if (generation_ != gen) return;
         if (endpoint_) endpoint_->StopHostIo();
     }
-    Plugged before = Plugged::None;
+    auto frozen = emu_.Get<EmulationFreeze>().WorkerSection();
+    UnplugFrozen(gen);
+}
+
+void SerialCradle::EjectFrozen() { UnplugFrozen(std::nullopt); }
+
+void SerialCradle::UnplugFrozen(std::optional<uint64_t> gen) {
+    Plugged                         before = Plugged::None;
+    std::lock_guard<std::mutex>     plug(plug_mtx_);
+    std::unique_ptr<SerialEndpoint> retired;
     {
-        auto                        frozen = emu_.Get<EmulationFreeze>().WorkerSection();
         std::lock_guard<std::mutex> lk(mtx_);
-        if (generation_ != gen) return;
+        if (gen && generation_ != *gen) return;
         before = plugged_;
-        SetPluggedLocked(Plugged::None, {}, true);
+        SetPluggedLocked(Plugged::None, {}, SerialPlugCause::kLive, retired);
     }
+    Reseat(before, Plugged::None);
     Announce(before, Plugged::None, {});
 }
 
@@ -169,8 +205,9 @@ std::optional<InsertedItem> SerialCradle::Inserted() const {
     std::lock_guard<std::mutex> lk(mtx_);
     switch (plugged_) {
         case Plugged::Modem: return InsertedItem{kModemId, kModemName, NoCardFacts{}};
-        case Plugged::Link:  return InsertedItem{kForwardId, kForwardName, facts_};
-        case Plugged::None:  return std::nullopt;
+        case Plugged::Link:     return InsertedItem{kForwardId, kForwardName, facts_};
+        case Plugged::Stowaway: return InsertedItem{kStowawayId, kStowawayName, NoCardFacts{}};
+        case Plugged::None:     return std::nullopt;
     }
     return std::nullopt;
 }
@@ -179,6 +216,7 @@ std::vector<InsertableType> SerialCradle::Accepted() const {
     return {
         InsertableType{kModemId, kModemName, {InsertCommand{"insert", {}}}},
         InsertableType{kForwardId, kForwardName, emu_.Get<SerialLinkCommands>().Commands()},
+        InsertableType{kStowawayId, kStowawayName, {InsertCommand{"insert", {}}}},
     };
 }
 
@@ -186,6 +224,10 @@ void SerialCradle::InsertAccepted(const std::string& type_id, const std::string&
                                   const std::string& argument) {
     if (type_id == kModemId) {
         Replug(Plugged::Modem, {});
+        return;
+    }
+    if (type_id == kStowawayId) {
+        Replug(Plugged::Stowaway, {});
         return;
     }
     emu_.Get<SerialLinkCommands>().Run(

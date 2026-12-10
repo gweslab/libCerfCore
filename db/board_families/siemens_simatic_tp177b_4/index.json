@@ -1,7 +1,7 @@
 {
   "name": "Siemens SIMATIC TP 177B 4\"",
   "soc_id": "s3c2410",
-  "board_config": { "rtc_host_sync": { "default": "on", "values": ["on", "off"] } },
+  "board_config": { "rtc_host_sync": { "default": "on" } },
   "notes": [],
   "rtc_year_base": 1980,
   "ga_color_depth": 24,

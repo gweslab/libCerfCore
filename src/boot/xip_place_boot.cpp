@@ -7,7 +7,6 @@
 #include <cerfcore/core/cerf_emulator.h>
 #include <cerfcore/core/device_config.h>
 #include <cerfcore/core/fatal.h>
-#include "../boards/page_table_builder.h"
 
 namespace cerfcore {
 
@@ -30,21 +29,8 @@ public:
         }
     }
 
-    /* ARM ARM DDI 0406C.c A2.3.2 BXWritePC(), p. A2-47: "BranchTo(address<31:1>
-       :'0')" - bit<0> is the instruction-set selector, not part of the
-       address. */
-    uint32_t ColdEntryPa() override {
-        return KernelEntryPa(emu_.Get<RomParserService>().EntryVa());
-    }
-
-    /* ARM ARM DDI 0406C.c A2.3.2 BXWritePC(), p. A2-47: "if address<0> == '1'
-       then SelectInstrSet(InstrSet_Thumb)". */
-    bool ColdEntryThumb() override {
-        return KernelEntryThumb(emu_.Get<RomParserService>().EntryVa());
-    }
-
-    uint32_t ColdStackPa() override {
-        return emu_.Get<PageTableBuilder>().InitStackTopPa();
+    ColdEntry Entry() override {
+        return {ColdEntry::Kind::kKernelVirtual, emu_.Get<RomParserService>().EntryVa()};
     }
 };
 

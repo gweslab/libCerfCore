@@ -1,0 +1,1 @@
+{ "name": "Piezo buzzer", "supported": true, "connections": [{ "board_family_ids": ["casio_j740"] }] }

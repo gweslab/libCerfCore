@@ -49,7 +49,7 @@ void CerfVirtCustomizationsReset::OnCustomizationsApplied() {
         "registry customizations committed - soft-resetting the guest so GWES "
         "re-reads them\n");
     emu_.Get<HostPresentation>().CustomizationsReset();
-    emu_.Get<GuestCpuReset>().WarmReset();
+    emu_.Get<GuestCpuReset>().SoftReset();
 }
 
 void CerfVirtCustomizationsReset::SaveState(StateWriter& w) const {

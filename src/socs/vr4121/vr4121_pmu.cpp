@@ -42,10 +42,7 @@ constexpr Vr41xxPmuModel kModel = {
        not set to 1 when the POWER signal becomes high in the Hibernate mode (MPOWER = 0)"
        (UM 16.2.1). */
     0u,
-    /* UM 16.2.2 p412: D6:3 "Write 0 to these bits", D1 "Write 1 to this bit", D0
-       "Write 0 to this bit". */
     0x0079u,
-    0x0002u,
     /* UM 16.2.1 p409: PMUINTREG "After reset" row 0 in D15-D0. */
     0x0000u,
     /* UM 16.2.1 p410: "When a deadman's switch interrupt request has occurred, the DMSRST

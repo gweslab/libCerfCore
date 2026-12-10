@@ -7,6 +7,7 @@
 #include <cerfcore/core/cerf_emulator.h>
 #include "../../cpu/mips/mips_core_clock.h"
 #include "vr41xx_clock_strap.h"
+#include "vr41xx_config_ec.h"
 
 namespace cerfcore {
 
@@ -15,8 +16,6 @@ struct Vr41xxClkselRow {
     uint16_t pclock_per_masterout;
     uint16_t pmu_div_modes;
 };
-
-inline constexpr uint8_t kVr41xxEcReserved = 0xFFu;
 
 struct Vr41xxCoreClockModel {
     uint64_t        clkx_hz;

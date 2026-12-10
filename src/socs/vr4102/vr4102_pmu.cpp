@@ -39,10 +39,7 @@ constexpr Vr41xxPmuModel kModel = {
        PMUINTREG D0 POWERSWINTR is "POWER switch interrupt detection. Cleared to 0 when 1 is
        written" with no Hibernate exclusion (UM 15.2.1, p329). */
     0x0001u,
-    /* UM 15.2.2 p331: D6..3 and D0 "Write 0 when writing", D1 "Write 1 when
-       writing". */
     0x0079u,
-    0x0002u,
     /* UM 15.2.1 p328: PMUINTREG "Other resets" row 0 in D15-D0. */
     0x0000u,
     0x0004u,   /* UM 15.2.1 p329: D2 DMSRST "Deadman's switch interrupt detection" */

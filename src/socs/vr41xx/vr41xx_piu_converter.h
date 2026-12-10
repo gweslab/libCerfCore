@@ -26,6 +26,7 @@ public:
     void     WriteDword(uint32_t addr, uint64_t v) override { WriteDwordAsHalves(addr, v); }
 
     int  ConvertCoordinates(uint16_t pos_x, uint16_t pos_y, bool contact);
+    int  NextPage();
     bool ConvertCommand(uint16_t cmd, uint16_t pos_x, uint16_t pos_y, bool contact);
     bool ScanAdPorts(uint16_t ascn, uint16_t amsk);
 

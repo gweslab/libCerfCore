@@ -145,8 +145,8 @@ void HpJornada540AudioOut::Frame() {
     const uint16_t right   = whole ? Pop() : 0u;
     const uint16_t left    = whole ? Pop() : 0u;
     const bool     audible = whole && !Muted();
-    out_.Append16(audible ? left : 0u);
-    out_.Append16(audible ? right : 0u);
+    out_.Append16(audible ? left : 0u, audible);
+    out_.Append16(audible ? right : 0u, audible);
     if (whole) DriveRequest();
 }
 

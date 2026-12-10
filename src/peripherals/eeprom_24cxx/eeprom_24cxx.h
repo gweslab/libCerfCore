@@ -2,8 +2,7 @@
 
 #include "../../socs/i2c_register_pointer.h"
 #include "../../socs/i2c_slave.h"
-
-#include <cerfcore/platform/host_file.h>
+#include "../../storage/storage_image_file.h"
 
 #include <array>
 #include <cstddef>
@@ -16,7 +15,7 @@ class Eeprom24cxx : public I2cSlave {
 public:
     static constexpr size_t kBlockBytes = 256u;
 
-    using I2cSlave::I2cSlave;
+    explicit Eeprom24cxx(CerfEmulator& emu);
 
     void    OnReady() final;
     bool    MatchesAddress(uint8_t slave_addr) const final;
@@ -43,11 +42,9 @@ private:
     static constexpr uint16_t kMaxPageBytes = 16u;
 
     [[noreturn]] void Refuse(const char* what) const;
-    void              OpenStorage(const std::string& path);
     void              StoreCells(uint16_t first, uint16_t count);
 
-    host_platform::HostFile            file_;
-    std::string                        path_;
+    StorageImageFile                   storage_;
     std::array<uint8_t, kBlockBytes>   cells_{};
     std::array<uint8_t, kMaxPageBytes> page_{};
     uint16_t           page_dirty_ = 0;

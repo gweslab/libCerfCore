@@ -5,5 +5,5 @@
   "notes": [],
   "ga_window_size": 50331648,
   "rom_placing_mode": "flat_container",
-  "board_config": { "mips16en": { "default": "low", "values": ["low", "high"] } }
+  "board_config": { "mips16en": { "default": "low" }, "dbus32": { "default": "high" } }
 }

@@ -94,6 +94,12 @@ public:
         return ((EffectivePinsLocked() >> pin) & 1u) != 0u;
     }
 
+    uint8_t ReadByte(uint32_t addr) override {
+        std::lock_guard<std::mutex> lk(mtx_);
+        const uint32_t off = addr - M.base;
+        return static_cast<uint8_t>(ReadHalfLocked(off & ~1u) >> ((off & 1u) * 8u));
+    }
+
     uint16_t ReadHalf(uint32_t addr) override {
         std::lock_guard<std::mutex> lk(mtx_);
         return ReadHalfLocked(addr - M.base);

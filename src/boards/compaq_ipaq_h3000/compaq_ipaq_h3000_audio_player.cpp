@@ -1,20 +1,19 @@
 #include "../../socs/sa11xx/sa11xx_dma_audio_player.h"
 
+#include "../../socs/sa11xx/sa11xx_dma_regs.h"
+#include "../../socs/sa11xx/sa11xx_ssp_stream.h"
 #include <cerfcore/boards/board_context.h>
 #include "compaq_ipaq_h3000_family_id.h"
 #include <cerfcore/core/cerf_emulator.h>
 #include "compaq_ipaq_h3000_audio_amp.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 
 namespace cerfcore {
 
 namespace {
-
-/* iPAQ H3600 SSP audio transmit DMA: DA[31:8]=0x81C01B (SSP data port), wavedev
-   TX DDAR = 0x81C01BE8, RW (bit 0) = 0 = transmit (sub_F51924). */
-constexpr uint32_t kDdarSspTxMask  = 0xFFFFFF01u;
-constexpr uint32_t kDdarSspTxValue = 0x81C01B00u;
 
 class CompaqIpaqH3000AudioPlayer : public Sa11xxDmaAudioPlayer {
 public:
@@ -27,12 +26,14 @@ public:
 
 protected:
     Sa11xxAudioConfig AudioConfig() const override {
-        return { kDdarSspTxMask, kDdarSspTxValue,
+        return { sa11xx_dma::kDdarDevice, emu_.Get<Sa11xxSspStream>().DdarValue(false),
                  2, 16, 16384u, "CompaqIpaqH3000Audio" };
     }
 
-    bool OutputMuted() const override {
-        return !emu_.Get<CompaqIpaqH3000AudioAmp>().Powered();
+    bool ConvertOutput(int16_t* samples, size_t count) override {
+        if (emu_.Get<CompaqIpaqH3000AudioAmp>().Powered()) return true;
+        std::fill_n(samples, count, int16_t{0});
+        return false;
     }
 };
 

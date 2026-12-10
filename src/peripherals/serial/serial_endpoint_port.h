@@ -26,6 +26,10 @@ struct SerialControlLines {
     bool in_break = false;
 };
 
+enum class SerialPlugCause { kLive, kRestore };
+
+enum class SerialCradleMount { kMachine, kCableEnd };
+
 class SerialEndpointPort {
 public:
     using ControlFn = std::function<SerialControlLines()>;
@@ -33,10 +37,14 @@ public:
     SerialEndpointPort(SerialLine& line, SerialLineTimer& timer, ControlFn control);
     ~SerialEndpointPort();
 
-    void AttachCradle(CerfEmulator& emu, ObjectIdentity identity);
+    void AttachCradle(CerfEmulator& emu, ObjectIdentity identity,
+                      SerialCradleMount mount = SerialCradleMount::kMachine);
     void SetActivityObject(MachineObject* object) { activity_ = object; }
-    MachineObject* CradleObject() const;
-    void OnShutdown();
+    SerialCradle* Cradle() const;
+    void          OnShutdown();
+
+    void Connect(SerialEndpoint& ep, SerialPlugCause cause);
+    void Disconnect(SerialEndpoint& ep, SerialPlugCause cause);
 
     void SetEndpoint(SerialEndpoint* ep);
     void NotifyControlLines();
@@ -71,6 +79,7 @@ private:
     SerialLine::RxDrainFn        rx_drain_;
     SerialLine::LineConfigFn     line_cfg_cb_;
     bool                         lines_known_ = false;
+    bool                         lines_held_  = false;
     bool                         sent_dtr_    = false;
     bool                         sent_rts_    = false;
     bool                         sent_break_  = false;

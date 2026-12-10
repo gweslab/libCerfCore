@@ -22,7 +22,6 @@ inline constexpr char kArgScreenBpp[]      = "--screen-bpp=";
 inline constexpr char kArgScreenRefreshRate[] = "--screen-refresh-rate=";
 inline constexpr char kArgDisableNetwork[] = "--disable-network";
 inline constexpr char kArgGuestAdditions[] = "--guest-additions";
-inline constexpr char kArgGaColorScheme[]  = "--ga-color-scheme=";
 inline constexpr char kArgGaFontSize[]     = "--ga-font-size=";
 inline constexpr char kArgGaAutorun[]      = "--ga-autorun=";
 inline constexpr char kArgRecovery[]       = "--recovery";

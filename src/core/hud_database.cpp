@@ -45,6 +45,7 @@ constexpr char kLabel[]          = "label";
 constexpr char kIcon[]           = "icon";
 constexpr char kSticker[]        = "sticker";
 constexpr char kAction[]         = "action";
+constexpr char kKeyboard[]       = "keyboard";
 constexpr char kHeld[]           = "held";
 constexpr char kUp[]             = "up";
 constexpr char kDown[]           = "down";
@@ -56,6 +57,7 @@ constexpr char kLamp[]           = "lamp";
 constexpr char kDisplay[]        = "display";
 constexpr char kObject[]         = "object";
 constexpr char kIndicators[]     = "indicators";
+constexpr char kDevice[]         = "device";
 constexpr char kX[]              = "x";
 constexpr char kY[]              = "y";
 constexpr char kSize[]           = "size";
@@ -122,6 +124,7 @@ std::vector<HudLayerFace> LayerFaces(const json& object) {
 HudButton Button(const json& object) {
     HudButton button;
     button.keys        = OptKeys(object, kKeys);
+    button.keyboard    = object.value(kKeyboard, std::vector<std::string>());
     button.action      = object.value(kAction, std::vector<std::string>());
     button.face        = Face(object);
     button.layer_faces = LayerFaces(object);
@@ -187,9 +190,12 @@ public:
         HudPanel panel;
         panel.side   = ValueByName(kSides, object.at(kSide).get<std::string>());
         panel.align  = ValueByName(kAligns, object.value(kAlign, std::string("center")));
-        panel.width  = object.at(kWidth).get<double>();
-        panel.height = object.at(kHeight).get<double>();
-        panel.root   = Node(object.at(kContent));
+        panel.device = object.value(kDevice, std::vector<std::string>());
+        if (panel.device.empty()) {
+            panel.width  = object.at(kWidth).get<double>();
+            panel.height = object.at(kHeight).get<double>();
+        }
+        panel.root = Node(object.at(kContent));
         if (const auto list = object.find(kIndicators); list != object.end())
             for (const json& item : *list) panel.indicators.push_back(Indicator(item));
         return panel;

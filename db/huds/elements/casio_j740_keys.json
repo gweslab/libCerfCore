@@ -1,0 +1,17 @@
+{
+  "row": [
+    {
+      "column": [
+        { "button": { "keys": ["VK_F12"], "icon": "apps" } },
+        "jornada_enter"
+      ]
+    },
+    { "grow": 2, "column": ["arrows"] },
+    {
+      "column": [
+        "jornada_power",
+        "jornada_escape"
+      ]
+    }
+  ]
+}

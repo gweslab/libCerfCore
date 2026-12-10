@@ -36,16 +36,21 @@ public:
     uint32_t Status(uint64_t now);
     void     ClearOverrun(uint64_t now);
     void     RefreshLine(uint64_t now);
+    uint32_t DdarValue(bool receive) const;
 
     void Save(StateWriter& w);
     void Restore(StateReader& r);
     void PostRestore(uint64_t now);
 
 private:
+    static constexpr uint32_t kDeviceAddress  = 0x81C01Bu;
+    static constexpr uint32_t kTransmitSelect = 0xEu;
+    static constexpr uint32_t kReceiveSelect  = 0xFu;
+
     class Port : public Sa11xxDmaPort {
     public:
         Port(Sa11xxSspStream& s, bool receive) : s_(s), receive_(receive) {}
-        uint32_t DeviceAddress() const override { return 0x81C01Bu; }
+        uint32_t DeviceAddress() const override { return kDeviceAddress; }
         bool     Receive() const override { return receive_; }
         uint32_t DatumBytes() const override { return 2u; }
         void     Settle(uint64_t now) override { s_.Settle(now); }

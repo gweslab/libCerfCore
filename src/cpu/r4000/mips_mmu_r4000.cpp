@@ -1,5 +1,6 @@
 #include "../mips/mips_tlb_model.h"
 
+#include <array>
 #include <cstdint>
 
 #include <cerfcore/boards/board_context.h>
@@ -9,6 +10,7 @@
 #include "../../socs/vr4111/vr4111_id.h"
 #include "../../socs/vr4121/vr4121_id.h"
 #include "../../socs/vr4122/vr4122_id.h"
+#include "../../socs/vr4131/vr4131_id.h"
 #include "../vr5500/vr5500_id.h"
 #include <cerfcore/core/cerf_emulator.h>
 
@@ -40,7 +42,8 @@ public:
     bool ShouldRegister() override {
         const std::string_view soc = emu_.Get<BoardContext>().GetSocId();
         return soc == SocId::Vr4101 || soc == SocId::Vr4102 || soc == SocId::Vr4111 ||
-               soc == SocId::Vr4121 || soc == SocId::Vr4122 || soc == SocId::Vr5500;
+               soc == SocId::Vr4121 || soc == SocId::Vr4122 || soc == SocId::Vr4131 ||
+               soc == SocId::Vr5500;
     }
 
     cerfengine::MipsTlbHooks Hooks() override {
@@ -48,12 +51,13 @@ public:
                                         &WriteIndexed, &WriteRandom, &Probe, &Read};
     }
 
-    uint32_t RandomIndex(cerfengine::MipsCpuState* st) override {
-        return NextRandom(st->cp0_wired, st->nb_tlb - st->cp0_wired);
-    }
+    uint32_t RandomIndex(cerfengine::MipsCpuState* st) override { return CountDown(st->cp0_wired, st->nb_tlb - 1u); }
+
+    uint32_t RandomRegister(cerfengine::MipsCpuState* st) override { return RandomIndex(st); }
 
 private:
-    static void CERFENGINE_FASTCALL WriteIndexed(void*, cerfengine::MipsTlbContext& ctx) {
+    static void CERFENGINE_FASTCALL WriteIndexed(void* self, cerfengine::MipsTlbContext& ctx) {
+        static_cast<MipsMmuR4000*>(self)->TlbReplaced();
         cerfengine::MipsCpuState* st = ctx.State();
         /* QEMU r4k_helper_tlbwi (tlb_helper.c). */
         const uint16_t asid = st->cp0_entryhi & kAsidMask;
@@ -75,6 +79,7 @@ private:
     }
 
     static void CERFENGINE_FASTCALL WriteRandom(void* self, cerfengine::MipsTlbContext& ctx) {
+        static_cast<MipsMmuR4000*>(self)->TlbReplaced();
         cerfengine::MipsCpuState* st = ctx.State();
         /* QEMU r4k_helper_tlbwr (tlb_helper.c). */
         const uint32_t r = static_cast<MipsMmuR4000*>(self)->RandomIndex(st);
@@ -82,26 +87,18 @@ private:
         FillTlb(st, r);
     }
 
-    static void CERFENGINE_FASTCALL Probe(void*, cerfengine::MipsTlbContext& ctx) {
+    static void CERFENGINE_FASTCALL Probe(void* self, cerfengine::MipsTlbContext& ctx) {
+        static_cast<MipsMmuR4000*>(self)->TlbReplaced();
         cerfengine::MipsCpuState* st = ctx.State();
-        /* QEMU r4k_helper_tlbp (tlb_helper.c). */
         const uint16_t asid = st->cp0_entryhi & kAsidMask;
         for (uint32_t i = 0; i < st->nb_tlb; i++) {
-            const cerfengine::MipsTlbEntry& e = st->tlb[i];
-            const uint32_t mask = e.page_mask | cerfengine::MipsPairMinMask(st->min_page_shift);
-            const uint32_t tag  = st->cp0_entryhi & ~mask;
-            const uint32_t vpn  = e.vpn & ~mask;
-            if ((e.g || e.asid == asid) && vpn == tag) {
+            if (Matches(st, st->tlb[i], st->cp0_entryhi, asid)) {
                 st->cp0_index = i;
                 return;
             }
         }
         for (uint32_t i = st->nb_tlb; i < st->tlb_in_use; i++) {
-            const cerfengine::MipsTlbEntry& e = st->tlb[i];
-            const uint32_t mask = e.page_mask | cerfengine::MipsPairMinMask(st->min_page_shift);
-            const uint32_t tag  = st->cp0_entryhi & ~mask;
-            const uint32_t vpn  = e.vpn & ~mask;
-            if ((e.g || e.asid == asid) && vpn == tag) {
+            if (Matches(st, st->tlb[i], st->cp0_entryhi, asid)) {
                 FlushExtra(ctx, i);
                 break;
             }
@@ -109,7 +106,8 @@ private:
         st->cp0_index |= 0x80000000u;  /* probe failed: P bit */
     }
 
-    static void CERFENGINE_FASTCALL Read(void*, cerfengine::MipsTlbContext& ctx) {
+    static void CERFENGINE_FASTCALL Read(void* self, cerfengine::MipsTlbContext& ctx) {
+        static_cast<MipsMmuR4000*>(self)->TlbReplaced();
         cerfengine::MipsCpuState* st = ctx.State();
         /* QEMU r4k_helper_tlbr (tlb_helper.c). */
         const uint16_t asid = st->cp0_entryhi & kAsidMask;
@@ -129,43 +127,53 @@ private:
                            (static_cast<uint32_t>(e.c1) << 3) | EntryLoPfnFromTlb(e.pfn[1], st->min_page_shift);
     }
 
+    static bool Matches(const cerfengine::MipsCpuState* st, const cerfengine::MipsTlbEntry& e, uint32_t va,
+                        uint16_t asid) {
+        const uint32_t mask = e.page_mask | cerfengine::MipsPairMinMask(st->min_page_shift);
+        return (e.g || e.asid == asid) && (e.vpn & ~mask) == (va & ~mask);
+    }
+
+    static cerfengine::MipsTlbResult Resolve(const cerfengine::MipsCpuState* st, const cerfengine::MipsTlbEntry& e,
+                                             uint32_t va, cerfengine::MipsAccess acc, uint32_t* pa) {
+        const uint32_t mask = e.page_mask | cerfengine::MipsPairMinMask(st->min_page_shift);
+        const uint32_t n    = (va & mask & ~(mask >> 1)) ? 1u : 0u;
+        if (!(n ? e.v1 : e.v0)) {
+            return cerfengine::MipsTlbResult::kInvalid;
+        }
+        if (acc != cerfengine::MipsAccess::kWrite || (n ? e.d1 : e.d0)) {
+            *pa = static_cast<uint32_t>(e.pfn[n] | (va & (mask >> 1))) & st->phys_addr_mask;
+            return cerfengine::MipsTlbResult::kMatch;
+        }
+        return cerfengine::MipsTlbResult::kModified;
+    }
+
     static cerfengine::MipsTlbResult CERFENGINE_FASTCALL MapAddress(
-        void*, cerfengine::MipsCpuState* st, uint32_t va, cerfengine::MipsAccess acc,
+        void* self, cerfengine::MipsCpuState* st, uint32_t va, cerfengine::MipsAccess acc,
         uint32_t* pa) {
-        /* QEMU r4k_map_address (tlb_helper.c). */
-        const uint16_t asid = st->cp0_entryhi & kAsidMask;
+        auto&          mmu        = *static_cast<MipsMmuR4000*>(self);
+        const uint16_t asid       = st->cp0_entryhi & kAsidMask;
+        const uint32_t block      = va >> st->min_page_shift;
+        const uint64_t generation = mmu.TlbGeneration();
+        MatchMemo&     memo       = mmu.memo_[block % kMemoSlots];
+        if (memo.generation == generation && memo.block == block && memo.asid == asid) {
+            return Resolve(st, st->tlb[memo.index], va, acc, pa);
+        }
         for (uint32_t i = 0; i < st->tlb_in_use; i++) {
-            const cerfengine::MipsTlbEntry& e = st->tlb[i];
-            const uint32_t mask = e.page_mask | cerfengine::MipsPairMinMask(st->min_page_shift);
-            const uint32_t tag  = va & ~mask;
-            const uint32_t vpn  = e.vpn & ~mask;
-            if (!((e.g || e.asid == asid) && vpn == tag)) {
+            if (!Matches(st, st->tlb[i], va, asid)) {
                 continue;
             }
-            const uint32_t n = (va & mask & ~(mask >> 1)) ? 1u : 0u;
-            if (!(n ? e.v1 : e.v0)) {
-                return cerfengine::MipsTlbResult::kInvalid;
-            }
-            if (acc != cerfengine::MipsAccess::kWrite || (n ? e.d1 : e.d0)) {
-                /* SoC physical-space mirror (VR4102 UM Table 5-6): a PFN above
-                   0x20000000 aliases into 0x0-0x1FFFFFFF. */
-                *pa = static_cast<uint32_t>(e.pfn[n] | (va & (mask >> 1))) & st->phys_addr_mask;
-                return cerfengine::MipsTlbResult::kMatch;
-            }
-            return cerfengine::MipsTlbResult::kModified;
+            memo = MatchMemo{generation, block, i, asid};
+            return Resolve(st, st->tlb[i], va, acc, pa);
         }
         return cerfengine::MipsTlbResult::kNoMatch;
     }
 
     static bool CERFENGINE_FASTCALL MappedPageGlobal(void*, cerfengine::MipsCpuState* st,
                                                      uint32_t va) {
-        /* QEMU r4k_map_address (tlb_helper.c). */
         const uint16_t asid = st->cp0_entryhi & kAsidMask;
         for (uint32_t i = 0; i < st->tlb_in_use; i++) {
-            const cerfengine::MipsTlbEntry& e = st->tlb[i];
-            const uint32_t mask = e.page_mask | cerfengine::MipsPairMinMask(st->min_page_shift);
-            if ((e.g || e.asid == asid) && (e.vpn & ~mask) == (va & ~mask)) {
-                return e.g != 0;
+            if (Matches(st, st->tlb[i], va, asid)) {
+                return st->tlb[i].g != 0;
             }
         }
         return false;
@@ -228,6 +236,17 @@ private:
             InvalidateTlb(ctx, --st->tlb_in_use, false);
         }
     }
+
+    struct MatchMemo {
+        uint64_t generation = ~uint64_t{0};
+        uint32_t block      = 0;
+        uint32_t index      = 0;
+        uint16_t asid       = 0;
+    };
+
+    static constexpr uint32_t kMemoSlots = 64;
+
+    std::array<MatchMemo, kMemoSlots> memo_;
 };
 
 }  // namespace

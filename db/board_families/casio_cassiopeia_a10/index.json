@@ -3,7 +3,7 @@
   "soc_id": "hd6417096",
   "device_year": 1996,
   "board_config": {
-    "rtc_host_sync": { "default": "on", "values": ["on", "off"] },
+    "rtc_host_sync": { "default": "on" },
     "ram_v2": {
       "default": "casio_cassiopeia_a10_ram_4mb",
       "values": [
@@ -11,7 +11,7 @@
         "casio_cassiopeia_a10_ram_5mb", "casio_cassiopeia_a10_ram_6mb"
       ]
     },
-    "backlight": { "default": "installed", "values": ["none", "installed"] }
+    "backlight": { "default": "installed" }
   },
   "notes": [],
   "ga_color_depth": 8,

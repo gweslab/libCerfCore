@@ -17,7 +17,7 @@
 #include "../vr41xx/vr41xx_cmu.h"
 #include "../vr41xx/vr41xx_dma_page_interrupts.h"
 #include "../vr41xx/vr41xx_unit_clock_gate.h"
-#include "vr4101_aiu_output.h"
+#include "../../host/guest_level_output.h"
 #include "vr4101_dma_addresses.h"
 #include "vr4101_dma_control.h"
 #include "vr4101_id.h"
@@ -65,6 +65,11 @@ constexpr Vr4101DmaChannel        kChannel = Vr4101DmaChannel::kAiu;
 constexpr uint16_t kDrqAiu = static_cast<uint16_t>(1u << static_cast<uint32_t>(kChannel));
 
 enum Segment : uint8_t { kNoSegment = 0u, kPwmDma = 1u, kPwmCpu = 2u, kBuzz = 3u };
+
+constexpr int64_t kFullScale = 32767;
+constexpr int64_t kMaxVolume = 3;
+
+int32_t Amplitude(uint16_t volume) { return static_cast<int32_t>(kFullScale * volume / kMaxVolume); }
 
 class Vr4101Aiu : public Vr41xxAiuDma {
 public:
@@ -193,7 +198,7 @@ private:
 
     StoppableOscillatorTicks ticks_{emu_, false};
     GuestSampleClock         flush_{emu_};
-    Vr4101AiuOutput          out_;
+    GuestLevelOutput         out_;
     Vr41xxAiuInterrupts      ints_{emu_};
     Vr41xxUnitClockGate      gate_{emu_};
     GuestCycleClock*         clock_ = nullptr;
@@ -240,7 +245,7 @@ void Vr4101Aiu::OnReady() {
         Rearm();
     });
     flush_.Attach([this] { CatchUp(); });
-    out_.Attach(emu_, ticks_.OscRate());
+    out_.Attach(emu_, "Vr4101Aiu", ticks_.OscRate());
 
     emu_.Get<GuestCpuReset>().RegisterResetListener([this](ResetLineKind) { ResetUnit(); });
     gate_.Attach(kCmuMskAiu, [this] { ApplyClock(); });
@@ -327,8 +332,13 @@ void Vr4101Aiu::NoSegment() {
 }
 
 void Vr4101Aiu::OutputUntil(uint64_t t) {
-    if (seg_ == kBuzz) out_.AddSquare(seg_start_, half_, mute_, cursor_, t);
-    else               out_.AddPwm(pair_high_, pair_low_, mute_, t - cursor_);
+    const int32_t level = Amplitude(mute_);
+    if (seg_ == kBuzz) {
+        out_.AddRectangle(seg_start_, half_, 2u * half_, level, cursor_, t);
+    } else {
+        const uint64_t high = pair_high_;
+        out_.AddLevel(GuestLevelOutput::RectangleMean(high, high + pair_low_, level), t - cursor_);
+    }
     cursor_ = t;
 }
 

@@ -24,14 +24,15 @@ const char* FieldKindName(uint8_t kind) {
 }
 
 StateWriter::StateWriter(CerfEmulator& emu, const std::string& path)
-    : emu_(emu), final_path_(path), temp_path_(path + ".tmp") {
-    if (!file_.Open(temp_path_, host_platform::FileMode::kWriteNew)) {
+    : emu_(emu), replacement_(path, host_platform::TempNaming::kSingleWriter) {
+    if (!file_.Open(replacement_.TempPath(), host_platform::FileMode::kWriteNew)) {
         const uint32_t gle = host_platform::LastErrorCode();
         LOG(Caution, "StateWriter: CreateFile('%s') failed gle=%u\n",
-            temp_path_.c_str(), gle);
+            replacement_.TempPath().c_str(), gle);
         Fail("the state file cannot be created", gle);
         return;
     }
+    replacement_.MarkCreated();
     ok_ = true;
 }
 
@@ -43,9 +44,6 @@ void StateWriter::Fail(const char* what, uint32_t gle) {
 
 StateWriter::~StateWriter() {
     file_.Close();
-    uint32_t ignored = 0;
-    if (!committed_)
-        host_platform::DeleteHostFile(temp_path_, ignored);
 }
 
 void StateWriter::WriteRaw(const void* src, size_t n) {
@@ -110,28 +108,26 @@ bool StateWriter::Commit() {
     if (!frames_.empty()) {
         emu_.Get<Fatal>().Die("StateWriter: Commit with %zu open frames", frames_.size());
     }
-    uint32_t ignored = 0;
     if (!ok_) {
         file_.Close();
-        host_platform::DeleteHostFile(temp_path_, ignored);
+        replacement_.Abandon();
         return false;
     }
     if (!file_.Close()) {
         const uint32_t gle = host_platform::LastErrorCode();
-        LOG(Caution, "StateWriter: close of '%s' failed gle=%u\n", temp_path_.c_str(), gle);
-        host_platform::DeleteHostFile(temp_path_, ignored);
+        LOG(Caution, "StateWriter: close of '%s' failed gle=%u\n", replacement_.TempPath().c_str(), gle);
+        replacement_.Abandon();
         Fail("a write to the state file failed", gle);
         return false;
     }
-    if (!host_platform::ReplaceHostFile(temp_path_, final_path_, true)) {
+    if (!replacement_.Commit(true)) {
         const uint32_t gle = host_platform::LastErrorCode();
         LOG(Caution, "StateWriter: MoveFileEx('%s' -> '%s') failed gle=%u\n",
-            temp_path_.c_str(), final_path_.c_str(), gle);
-        host_platform::DeleteHostFile(temp_path_, ignored);
+            replacement_.TempPath().c_str(), replacement_.Path().c_str(), gle);
+        replacement_.Abandon();
         Fail("the state file cannot be replaced", gle);
         return false;
     }
-    committed_ = true;
     return true;
 }
 

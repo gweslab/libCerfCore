@@ -1,0 +1,1 @@
+{ "name": "DBUS32 pin", "enum_values": [{ "id": "low", "name": "Low" }, { "id": "high", "name": "High" }] }

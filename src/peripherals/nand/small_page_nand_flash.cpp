@@ -208,7 +208,9 @@ uint8_t SmallPageNandFlash::ReadData() {
             return geometry_.id[id_index_++];
         case Mode::Read:
             if (!page_loaded_) Die("data output with no page address", data_column_);
-            if (data_column_ >= SmallPageNandStore::kPageBytes) {
+            if (data_column_ >= SmallPageNandStore::kPageBytes && SpareColumnWraps()) {
+                data_column_ = kSpareColumn;
+            } else if (data_column_ >= SmallPageNandStore::kPageBytes) {
                 if (!geometry_.sequential_row_read) Die("data output past the page", page_);
                 if (sequential_ended_)
                     Die("data output past the page after chip enable ended the sequential row read", page_);
@@ -232,8 +234,10 @@ void SmallPageNandFlash::WriteData(uint8_t value) {
     if (mode_ != Mode::DataInput || !page_loaded_)
         Die("data input with no serial data input address", value);
     RequireWritesEnabled("serial data input", value);
-    if (data_column_ >= SmallPageNandStore::kPageBytes)
-        Die("serial data input past the page", data_column_);
+    if (data_column_ >= SmallPageNandStore::kPageBytes) {
+        if (!SpareColumnWraps()) Die("serial data input past the page", data_column_);
+        data_column_ = kSpareColumn;
+    }
     page_buf_[data_column_++] = value;
 }
 
@@ -254,11 +258,7 @@ void SmallPageNandFlash::Deselect() {
 
 void SmallPageNandFlash::Program() {
     RequireWritesEnabled("page program", page_);
-    uint8_t cells[SmallPageNandStore::kPageBytes];
-    store_.ReadPage(page_, cells);
-    for (uint32_t i = 0; i < SmallPageNandStore::kPageBytes; ++i)
-        cells[i] = static_cast<uint8_t>(cells[i] & page_buf_[i]);
-    store_.WritePage(page_, cells);
+    store_.ProgramPage(page_, page_buf_);
 }
 
 void SmallPageNandFlash::Erase() {
@@ -281,6 +281,7 @@ void SmallPageNandFlash::SaveState(StateWriter& w) {
     w.Write("nand_data_column", data_column_);
     w.Write("nand_id_index", id_index_);
     w.Write("nand_page_buf", page_buf_);
+    store_.SaveState(w);
 }
 
 void SmallPageNandFlash::RestoreState(StateReader& r) {
@@ -298,6 +299,7 @@ void SmallPageNandFlash::RestoreState(StateReader& r) {
     r.Read("nand_data_column", data_column_);
     r.Read("nand_id_index", id_index_);
     r.Read("nand_page_buf", page_buf_);
+    store_.RestoreState(r);
 }
 
 }

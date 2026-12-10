@@ -3,13 +3,13 @@
   "soc_id": "sh7707",
   "device_year": 1997,
   "board_config": {
-    "rtc_host_sync": { "default": "on", "values": ["on", "off"] },
+    "rtc_host_sync": { "default": "on" },
     "ram_v2": {
       "default": "hp_300_ram_4mb",
       "values": ["hp_300_ram_2mb", "hp_300_ram_4mb", "hp_300_ram_8mb", "hp_300_ram_16mb"]
     },
     "main_batteries_v2": { "default": "hp_300_alkaline", "values": ["hp_300_alkaline", "hp_300_nicd_nimh"] },
-    "backlight": { "default": "installed", "values": ["none", "installed"] }
+    "backlight": { "default": "installed" }
   },
   "notes": [],
   "ga_color_depth": 8,

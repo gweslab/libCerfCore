@@ -30,12 +30,7 @@
       ]
     },
     "hw_revision": {
-      "default": "4",
-      "values": [
-        "2",
-        "3",
-        "4"
-      ]
+      "default": "4"
     }
   }
 }

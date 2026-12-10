@@ -1,5 +1,7 @@
 #include "serial_line_switch.h"
 
+#include "serial_cradle.h"
+
 #include <utility>
 
 namespace cerfcore {
@@ -19,7 +21,7 @@ void SerialLineSwitch::Attach(ObjectIdentity identity) {
     port_.SetActivityObject(nullptr);
 }
 
-MachineObject* SerialLineSwitch::Activity() const { return port_.CradleObject(); }
+MachineObject* SerialLineSwitch::Activity() const { return port_.Cradle(); }
 
 void SerialLineSwitch::AttachLine(uint32_t index, SerialLine& line) {
     std::lock_guard<std::recursive_mutex> lk(route_mu_);

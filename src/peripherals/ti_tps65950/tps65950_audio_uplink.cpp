@@ -7,7 +7,7 @@
 #include <cerfcore/core/fatal.h>
 #include <cerfcore/core/instance_threads.h>
 #include "../../host/audio_activity.h"
-#include "tps65950_gain.h"
+#include "../../host/audio_gain.h"
 #include "twl4030.h"
 
 #include <algorithm>
@@ -111,8 +111,8 @@ void Tps65950AudioUplink::Refresh() {
         bool          adc  = false;
         Path&         path = path_[i];
         path.carries       = Carries(ch, adc);
-        path.digital       = tps65950::GainQ16(twl_->AudioReg(kTxPga[i]) & 0x1Fu);
-        path.analog        = tps65950::GainQ16(0);
+        path.digital       = audio_gain::GainQ16(twl_->AudioReg(kTxPga[i]) & 0x1Fu);
+        path.analog        = audio_gain::GainQ16(0);
         if (!path.carries || !adc) continue;
         const bool    left = IsLeft(ch);
         const uint8_t mic  = twl_->AudioReg(left ? kAnamicl : kAnamicr);
@@ -131,7 +131,7 @@ void Tps65950AudioUplink::Refresh() {
             fatal.Die("Tps65950Audio: ANAMIC_GAIN 0x%02X selects reserved microphone amplifier gain %u", mic_amp,
                       code);
         }
-        path.analog = tps65950::GainQ16(6 * code);
+        path.analog = audio_gain::GainQ16(6 * code);
     }
 }
 
@@ -163,8 +163,8 @@ int16_t Tps65950AudioUplink::Sample(uint64_t frame, Channel ch) {
     const Path& path = path_[static_cast<uint8_t>(ch)];
     if (!path.carries) return 0;
     if (!have_ || frame != frame_) Advance(frame);
-    const int32_t adc = tps65950::ScaleQ16(IsLeft(ch) ? left_ : right_, path.analog);
-    return static_cast<int16_t>(tps65950::ScaleQ16(adc, path.digital));
+    const int32_t adc = audio_gain::ScaleQ16(IsLeft(ch) ? left_ : right_, path.analog);
+    return static_cast<int16_t>(audio_gain::ScaleQ16(adc, path.digital));
 }
 
 REGISTER_SERVICE(Tps65950AudioUplink);

@@ -1,0 +1,15 @@
+{
+  "name": "Casio J740",
+  "soc_id": "vr4131",
+  "device_year": 2001,
+  "notes": [],
+  "ga_color_depth": 24,
+  "ga_window_size": 100663296,
+  "rom_placing_mode": "reset_vector",
+  "board_config": {
+    "ram_v2": { "default": "samsung_k4s641633d", "values": ["samsung_k4s641633d"] },
+    "dbus32": { "default": "high" },
+    "rtc_host_sync": { "default": "on" },
+    "rtc_start_year": { "default": "1850" }
+  }
+}

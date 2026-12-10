@@ -24,7 +24,7 @@ void CerfVirtConfigApply::Apply(GuestReset reset, uint32_t prev_w, uint32_t prev
     switch (reset) {
         case GuestReset::kSoft:
             emu_.Get<CerfVirtFramebuffer>().ShowHostMode(w, h);
-            emu_.Get<GuestCpuReset>().WarmReset();
+            emu_.Get<GuestCpuReset>().SoftReset();
             return;
         case GuestReset::kHard:
             emu_.Get<CerfVirtFramebuffer>().ShowHostMode(w, h);

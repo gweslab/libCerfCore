@@ -15,7 +15,7 @@ void ErasedSmallPageNandStore::ReadPage(uint32_t, uint8_t* dst) {
     std::memset(dst, kErased, kPageBytes);
 }
 
-void ErasedSmallPageNandStore::WritePage(uint32_t page, const uint8_t*) {
+void ErasedSmallPageNandStore::ProgramPage(uint32_t page, const uint8_t*) {
     emu_.Get<Fatal>().Die("%s: page program of page %u; the part holds no storage", name_.c_str(), page);
 }
 

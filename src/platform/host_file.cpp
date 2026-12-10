@@ -27,24 +27,51 @@ bool HostFile::WriteAll(const void* src, uint64_t length) {
     return true;
 }
 
+HostFileReplacement::HostFileReplacement(const std::string& path, TempNaming naming)
+    : path_(path),
+      temp_(naming == TempNaming::kPerProcess ? path + "." + std::to_string(CurrentProcessId()) + ".tmp"
+                                              : path + ".tmp") {}
+
+HostFileReplacement::~HostFileReplacement() {
+    Abandon();
+}
+
+bool HostFileReplacement::RemoveStaleTemp(uint32_t& error) {
+    error = 0;
+    return DeleteHostFile(temp_, error) != DeleteResult::kFailed;
+}
+
+bool HostFileReplacement::Commit(bool write_through) {
+    if (!ReplaceHostFile(temp_, path_, write_through)) return false;
+    created_ = false;
+    return true;
+}
+
+void HostFileReplacement::Abandon() {
+    if (!created_) return;
+    created_         = false;
+    uint32_t ignored = 0;
+    DeleteHostFile(temp_, ignored);
+}
+
 bool ReplaceHostFileContents(const std::string& path, std::string_view bytes, bool write_through,
-                             uint32_t& error) {
-    const std::string temp = path + "." + std::to_string(CurrentProcessId()) + ".tmp";
-    HostFile          file;
-    if (!file.Open(temp, FileMode::kWriteNew)) {
+                             uint32_t& error, TempNaming naming) {
+    HostFileReplacement replacement(path, naming);
+    HostFile            file;
+    if (!file.Open(replacement.TempPath(), FileMode::kWriteNew)) {
         error = LastErrorCode();
         return false;
     }
+    replacement.MarkCreated();
     bool written = file.WriteAll(bytes.data(), bytes.size());
     error        = written ? 0 : LastErrorCode();
     if (!file.Close() && written) {
         written = false;
         error   = LastErrorCode();
     }
-    if (written && ReplaceHostFile(temp, path, write_through)) return true;
-    if (written) error = LastErrorCode();
-    uint32_t ignored = 0;
-    DeleteHostFile(temp, ignored);
+    if (!written) return false;
+    if (replacement.Commit(write_through)) return true;
+    error = LastErrorCode();
     return false;
 }
 

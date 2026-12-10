@@ -40,7 +40,7 @@ void DeviceConfigRefresh::Refresh() {
     }
 
     const auto live = config.Live();
-    LOG(Cfg, "DeviceConfigRefresh: %ux%u dpi=%u bpp=%u palette_colors=%zu font=%d(set=%d) cleartype=%d(set=%d) untrusted=%d developer_unlock=%d scheme='%s' share='%s' mount='%s'\n",
+    LOG(Cfg, "DeviceConfigRefresh: %ux%u dpi=%u bpp=%u palette_colors=%zu font=%d(set=%d) cleartype=%d(set=%d) untrusted=%d developer_unlock=%d scheme_colors=%zu share='%s' mount='%s'\n",
         live->board_configurable_screen_width,
         live->board_configurable_screen_height, live->screen_dpi,
         live->board_configurable_screen_bpp,
@@ -51,7 +51,7 @@ void DeviceConfigRefresh::Refresh() {
         live->guest_additions_cleartype_set ? 1 : 0,
         live->guest_additions_allow_untrusted_apps ? 1 : 0,
         live->guest_additions_developer_unlock ? 1 : 0,
-        live->guest_additions_color_scheme.c_str(),
+        live->guest_additions_color_scheme.size(),
         live->share_folder.c_str(),
         live->share_folder_mount_point.c_str());
 

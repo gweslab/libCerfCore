@@ -5,9 +5,11 @@
 
 #include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <vector>
 
 namespace cerfcore {
@@ -27,8 +29,8 @@ public:
 
     uint16_t   ReadReg(uint8_t reg);
     void       WriteReg(uint8_t reg, uint16_t value);
-    InputState Input(Path path);
-    bool     AudioOutputAudible();
+    void       InputSlots(Path path, int16_t* samples, size_t count, bool latch_clip);
+    bool     AudioOutput(int16_t* samples, size_t count);
     void     RegisterBeforeChange(std::function<void()> fn);
 
     void SetTouchPressed(bool pressed);
@@ -47,6 +49,12 @@ protected:
        sub_18D1A0C compares them against 4. */
     virtual uint16_t DeviceId() const = 0;
     virtual std::array<uint16_t, 16> PowerOnRegs() const = 0;
+    struct AudioLevels {
+        uint16_t gain_steps        = 0;
+        bool     clip_latched      = false;
+        bool     telecom_amplifier = false;
+    };
+    virtual std::optional<AudioLevels> KnownAudioLevels() const = 0;
     virtual uint16_t AdcCrReadBack(uint16_t written) const { return written; }
     virtual uint16_t StubWriteBits(uint8_t) const { return 0u; }
 
@@ -57,13 +65,18 @@ private:
         uint16_t rise_ff  = 0;
         uint16_t fall_ff  = 0;
         bool     held     = false;
+        bool     audio_clip = false;
         bool operator==(const State&) const = default;
     };
 
     State    PowerOn(bool held) const;
     void     NotifyBeforeChange();
     static InputState InputOf(const State& s, Path path);
+    InputState InputLocked(Path path);
+    bool     ClipLatched() const;
+    double   InputGainDbLocked(Path path, const AudioLevels& levels);
     uint16_t ReadField(uint8_t reg, uint16_t mask);
+    uint16_t ReadFieldLocked(uint8_t reg, uint16_t mask);
     void     ForkLocked(const char* event);
     void     DedupeLocked();
     uint16_t ReadStateLocked(const State& s, uint8_t reg) const;
@@ -78,6 +91,7 @@ private:
     std::vector<State> states_;
     CallbackList<> before_change_;
     const char*        fork_event_ = "";
+    double             host_level_gain_db_ = 0.0;
     ResetPin           pin_        = ResetPin::High;
     bool               irq_out_    = false;
     std::atomic<bool>  pen_down_{false};

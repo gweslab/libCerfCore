@@ -6,6 +6,7 @@
 #include <cerfcore/core/config_reader.h>
 #include <cerfcore/core/device_config_keys.h>
 #include "../boards/mips16en_param_id.h"
+#include "../boards/pin_level_values.h"
 #include "../core/board_config.h"
 #include "../core/cpu_config.h"
 
@@ -18,11 +19,6 @@ REGISTER_SERVICE(MipsProcessorConfig);
 namespace {
 
 constexpr char kTlbSize[] = "tlb_size";
-
-constexpr std::pair<std::string_view, bool> kMips16EnLevels[] = {
-    {"low", false},
-    {"high", true},
-};
 
 constexpr std::pair<std::string_view, cerfengine::MipsIsaLevel> kIsaLevels[] = {
     {"mips1", cerfengine::MipsIsaLevel::kMips1},
@@ -74,9 +70,10 @@ void MipsProcessorConfig::OnReady() {
     watch_              = c.Boolean("watch");
     parity_registers_   = c.Enum("parity_registers", kParityRegisterKinds);
     vr41xx_power_modes_ = c.Boolean("vr41xx_power_modes");
+    power_mode_sets_ie_ = c.Boolean("power_mode_sets_ie");
     const auto& board   = emu_.Get<BoardConfig>();
     const bool  pin     = !board.Has(BoardConfigParamId::Mips16en) ||
-                          board.Enum(BoardConfigParamId::Mips16en, kMips16EnLevels);
+                          board.Enum(BoardConfigParamId::Mips16en, kPinLevelValues);
     mips16_             = c.Boolean("mips16") && pin;
     mips16_syscall_     = c.Boolean("mips16_syscall");
     tx39_multiply_add_  = c.Boolean("tx39_multiply_add");

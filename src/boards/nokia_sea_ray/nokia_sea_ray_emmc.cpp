@@ -231,32 +231,33 @@ private:
     }
 
     void SeedStore() {
-        const std::string seeding = store_path_ + ".seeding";
         LOG(Boot, "eMMC card in slot %u: seeding storage.emmc %s\n",
             kEmmcSlotIndex, store_path_.c_str());
         LoadPackage();
         LoadImageOrigin();
         LoadUserAreaErase();
+        host_platform::HostFileReplacement replacement(store_path_, host_platform::TempNaming::kSingleWriter);
         uint32_t err = 0;
-        if (host_platform::DeleteHostFile(seeding, err) == host_platform::DeleteResult::kFailed) {
+        if (!replacement.RemoveStaleTemp(err)) {
             emu_.Get<Fatal>().Die(
                 "eMMC card in slot %u: %s is left from an earlier seed and "
-                "cannot be deleted (error %lu)", kEmmcSlotIndex, seeding.c_str(),
+                "cannot be deleted (error %lu)", kEmmcSlotIndex, replacement.TempPath().c_str(),
                 static_cast<unsigned long>(err));
         }
         {
             DiskImage image;
-            OpenCardImage(image, seeding);
+            OpenCardImage(image, replacement.TempPath());
+            replacement.MarkCreated();
             SeedStoreContainer(image);
             SeedHoleMarker(image);
             SeedPayload(image);
             SeedErase(image);
         }
         std::vector<uint8_t>().swap(package_);
-        if (!host_platform::ReplaceHostFile(seeding, store_path_, false)) {
+        if (!replacement.Commit(false)) {
             emu_.Get<Fatal>().Die(
                 "eMMC card in slot %u: the seeded card image %s cannot be moved to "
-                "storage.emmc %s", kEmmcSlotIndex, seeding.c_str(),
+                "storage.emmc %s", kEmmcSlotIndex, replacement.TempPath().c_str(),
                 store_path_.c_str());
         }
         LOG(Boot, "eMMC card in slot %u: storage.emmc %s seeded\n",

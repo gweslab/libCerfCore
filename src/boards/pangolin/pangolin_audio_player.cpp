@@ -1,20 +1,14 @@
 #include "../../socs/sa11xx/sa11xx_dma_audio_player.h"
 
+#include "../../socs/sa11xx/sa11xx_dma_regs.h"
+#include "../../socs/sa11xx/sa11xx_ssp_stream.h"
 #include <cerfcore/boards/board_context.h>
 #include "pangolin_family_id.h"
 #include <cerfcore/core/cerf_emulator.h>
 
-#include <cstdint>
-
 namespace cerfcore {
 
 namespace {
-
-/* G138 wavedev (sub_1B81E34) points the playback DMA at the SA-1110 SSP (SSDR
-   0x8007006C): TX DDAR 0x81C01BE8 matched by mask 0xFFFFFFF0 == 0x81C01BE0 (the
-   RX DDAR 0x81C01BF9 falls outside the match). */
-constexpr uint32_t kSspAudioTxDdarMask  = 0xFFFFFFF0u;
-constexpr uint32_t kSspAudioTxDdarValue = 0x81C01BE0u;
 
 class PangolinAudioPlayer : public Sa11xxDmaAudioPlayer {
 public:
@@ -27,7 +21,7 @@ public:
 
 protected:
     Sa11xxAudioConfig AudioConfig() const override {
-        return { kSspAudioTxDdarMask, kSspAudioTxDdarValue,
+        return { sa11xx_dma::kDdarDevice, emu_.Get<Sa11xxSspStream>().DdarValue(false),
                  2, 16, 0x2000u, "SmartBookAudio" };
     }
 };

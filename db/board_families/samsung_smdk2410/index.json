@@ -1,7 +1,7 @@
 {
   "name": "Samsung SMDK2410",
   "soc_id": "s3c2410",
-  "board_config": { "rtc_host_sync": { "default": "on", "values": ["on", "off"] } },
+  "board_config": { "rtc_host_sync": { "default": "on" } },
   "notes": [
     "Stock video: don't exceed 640x480 on Windows Mobile 6.5 or newer - shell hang imminent.",
     "Stock video: don't exceed 800x600 on any OS - CERF crash imminent."

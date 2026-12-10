@@ -10,6 +10,12 @@
 
 namespace cerfcore {
 
+uint32_t GuestXipImage::ReadWord(uint32_t pa) { return emu_.Get<EmulatedMemory>().ReadWord(pa); }
+
+uint16_t GuestXipImage::ReadHalf(uint32_t pa) { return emu_.Get<EmulatedMemory>().ReadHalf(pa); }
+
+uint8_t GuestXipImage::ReadByte(uint32_t pa) { return emu_.Get<EmulatedMemory>().ReadByte(pa); }
+
 void GuestXipImage::PatchWord(uint32_t pa, uint32_t value) {
     uint8_t bytes[4];
     cerf::le::Put32(bytes, value);

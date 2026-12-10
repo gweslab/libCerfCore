@@ -12,6 +12,7 @@
 #include "../../socs/irq_controller.h"
 
 #include "odo_audio_player.h"
+#include "odo_audio_recorder.h"
 #include "odo_board_intc.h"
 
 #include <cstdint>
@@ -36,6 +37,7 @@ constexpr uint16_t kIoSoundStrW1cMask  = (1u << 15) | (1u << 14)
                                        | (1u << 13) | (1u << 12);
 
 constexpr uint16_t kIoSoundCntrPlaybackEn      = (1u << 14);
+constexpr uint16_t kIoSoundCntrRecordEn        = (1u << 15);
 
 constexpr uint16_t kPenIntr           = 0x0010u;
 constexpr uint16_t kPenTimingIntr     = 0x0004u;
@@ -146,8 +148,14 @@ void OdoTouchSound::RecomputeTouchAudioIrq() {
     else      intc.DeAssertIrq(kSourceTouchAudioAdcIntr);
 }
 
+void OdoTouchSound::CatchUpAudio() {
+    emu_.Get<OdoAudioPlayer>().CatchUp();
+    emu_.Get<OdoAudioRecorder>().CatchUp();
+}
+
 uint16_t OdoTouchSound::ReadHalf(uint32_t addr) {
     const uint32_t off = addr - MmioBase();
+    if (off == kSlotIoSoundStr) CatchUpAudio();
     uint16_t  value = 0;
     uint16_t* ref   = nullptr;
     {
@@ -241,7 +249,7 @@ void OdoTouchSound::WriteHalf(uint32_t addr, uint16_t value) {
             TransferUcbRegister(value);
             return;
         case kSlotIoSoundCntr: {
-            CheckModelledBits(off, value, kIoSoundCntrPlaybackEn);
+            CheckModelledBits(off, value, kIoSoundCntrPlaybackEn | kIoSoundCntrRecordEn);
             uint16_t old_value;
             {
                 std::lock_guard<std::mutex> lk(state_mutex_);
@@ -267,6 +275,7 @@ void OdoTouchSound::WriteHalf(uint32_t addr, uint16_t value) {
             WriteStatusW1c(addr, value, kUcbStrW1cMask, ucb_str_);
             return;
         case kSlotIoSoundStr:
+            CatchUpAudio();
             WriteStatusW1c(addr, value, kIoSoundStrW1cMask, io_sound_str_);
             return;
         default:
@@ -289,10 +298,12 @@ void OdoTouchSound::WriteWord(uint32_t addr, uint32_t value) {
 
 void OdoTouchSound::NotifyAudioControlChange(uint16_t old_value,
                                                    uint16_t new_value) {
-    const bool old_play = (old_value & kIoSoundCntrPlaybackEn) != 0;
-    const bool new_play = (new_value & kIoSoundCntrPlaybackEn) != 0;
-    if (old_play != new_play) {
-        emu_.Get<OdoAudioPlayer>().SetPlaybackEnabled(new_play);
+    const uint16_t changed = static_cast<uint16_t>(old_value ^ new_value);
+    if ((changed & kIoSoundCntrPlaybackEn) != 0u) {
+        emu_.Get<OdoAudioPlayer>().SetEnabled((new_value & kIoSoundCntrPlaybackEn) != 0u);
+    }
+    if ((changed & kIoSoundCntrRecordEn) != 0u) {
+        emu_.Get<OdoAudioRecorder>().SetEnabled((new_value & kIoSoundCntrRecordEn) != 0u);
     }
 }
 
@@ -373,7 +384,6 @@ void OdoTouchSound::SaveState(StateWriter& w) {
     }
     codec_->SaveState(w);
     pen_timer_.SaveState(w);
-    emu_.Get<OdoAudioPlayer>().SaveState(w);
 }
 
 void OdoTouchSound::RestoreState(StateReader& r) {
@@ -387,11 +397,6 @@ void OdoTouchSound::RestoreState(StateReader& r) {
     }
     codec_->RestoreState(r);
     pen_timer_.RestoreState(r);
-    emu_.Get<OdoAudioPlayer>().RestoreState(r);
-}
-
-void OdoTouchSound::PostRestore() {
-    emu_.Get<OdoAudioPlayer>().PostRestore();
 }
 
 }

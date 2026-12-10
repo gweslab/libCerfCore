@@ -40,10 +40,7 @@ constexpr Vr41xxPmuModel kModel = {
     /* "This bit is not set to 1 when the POWER signal becomes high in the Hibernate
        mode (MPOWER = 0)" (UM 16.2.1 p365, POWERSWINTR). */
     0u,
-    /* UM 16.2.2 p367: D6..3 "Write 0 to these bits", D1 "Write 1 to this bit", D0
-       "Write 0 to this bit". */
     0x0079u,
-    0x0002u,
     /* UM 16.2.1 p364: PMUINTREG "Other resets" row 0 in D15-D0. */
     0x0000u,
     0x000Cu,

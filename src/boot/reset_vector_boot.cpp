@@ -17,8 +17,7 @@ public:
         return mode == RomPlacingModeId::ResetVector || mode.empty();
     }
 
-    uint32_t ColdEntryPa() override { return 0; }
-    uint32_t ColdStackPa() override { return 0; }
+    ColdEntry Entry() override { return {}; }
 };
 
 }

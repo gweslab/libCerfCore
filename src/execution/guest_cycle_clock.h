@@ -67,6 +67,7 @@ public:
     void     SetClockHz(uint64_t hz) { SetClockRate(Rate{hz, 1u}); }
     void     SetClockRate(Rate rate);
     void     RegisterRateListener(std::function<void()> fn);
+    void     RegisterIdleEntryListener(std::function<void()> fn);
     void     RegisterIdleListener(std::function<void()> fn);
     void     RegisterIdleExitListener(std::function<void()> fn);
     int64_t  NowNs() { return guest_ns_ + CyclesToNs(Cycles() - guest_ns_cycle_); }
@@ -76,11 +77,13 @@ public:
     uint64_t CycleAtNs(int64_t due_ns) { return CycleAfterNs(std::max<int64_t>(due_ns - NowNs(), 0)); }
 
     void OnDispatch();
+    void IdleEntry() final { idle_entry_listeners_.Call(); }
     void IdleStep(void* wake_event) final;
     void WaitStep(void* wake_event) final;
     void ExitIdle() final;
     bool InIdle() const { return in_idle_; }
     void OnCyclesRestored();
+    uint64_t ExecutedCycles() { return Cycles() - idle_cycles_; }
 
 #if CERF_DEV_MODE
     int64_t LagNsAtLastSecond() const {
@@ -113,9 +116,11 @@ private:
 
     std::vector<std::unique_ptr<Event>> events_;
     CallbackList<>                      rate_listeners_;
+    CallbackList<>                      idle_entry_listeners_;
     CallbackList<>                      idle_listeners_;
     CallbackList<>                      idle_exit_listeners_;
     bool          in_idle_     = false;
+    uint64_t      idle_cycles_ = 0;
     Event*        throttle_    = nullptr;
     VirtualClock* wall_        = nullptr;
     host_platform::HostWaitTimer timer_;

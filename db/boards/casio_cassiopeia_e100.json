@@ -1,0 +1,7 @@
+{
+  "name": "Casio Cassiopeia E-100",
+  "short_name": "E-100",
+  "board_family_id": "casio_jx530",
+  "support_level": "bootable_full",
+  "board_config": { "ram_v2": { "default": "casio_jx530_ram_16mb" } }
+}

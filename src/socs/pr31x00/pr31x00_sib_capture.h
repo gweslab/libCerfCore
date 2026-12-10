@@ -22,15 +22,22 @@ public:
     void     Clear();
     uint32_t Received(uint64_t rx_tick, bool sixteen_bit);
     uint32_t Ahead(uint64_t tick, uint64_t rx_tick, bool sixteen_bit);
-    uint32_t TelecomReceived();
+    uint32_t TelecomReceived(bool sixteen_bit);
 
 private:
-    uint32_t NextHostWord(bool sixteen_bit);
+    struct HostGroup {
+        int16_t samples[4]  = {};
+        bool    sixteen_bit = false;
+    };
 
-    Pr31x00SibCodec*     codec_ = nullptr;
-    WaveInFifo           mic_;
-    std::deque<uint32_t> ahead_;
-    uint64_t             ahead_tick_ = 0;
+    HostGroup TakeHostGroup(bool sixteen_bit);
+    uint32_t  Deliver(HostGroup group, bool received);
+    static uint32_t Pack(const HostGroup& group);
+
+    Pr31x00SibCodec*      codec_ = nullptr;
+    WaveInFifo            mic_;
+    std::deque<HostGroup> ahead_;
+    uint64_t              ahead_tick_ = 0;
 };
 
 }

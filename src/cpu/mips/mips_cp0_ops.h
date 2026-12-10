@@ -36,6 +36,7 @@ public:
     static uint32_t CERFENGINE_FASTCALL ReadCount(void* ops);
     static void     CERFENGINE_FASTCALL WriteCount(void* ops, uint32_t value);
     static void     CERFENGINE_FASTCALL WriteCompare(void* ops, uint32_t value);
+    static void     CERFENGINE_FASTCALL WriteWired(void* ops, uint32_t value);
     static void     CERFENGINE_FASTCALL WriteEntryHiR3000(void* ops, uint32_t value);
     static void     CERFENGINE_FASTCALL WriteEntryHiR4000(void* ops, uint32_t value);
 

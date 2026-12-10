@@ -1,0 +1,1 @@
+{ "name": "NEC µPD89041 touch panel interface", "supported": true, "connections": [{ "board_family_ids": ["casio_j740"] }] }

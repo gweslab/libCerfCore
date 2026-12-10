@@ -40,13 +40,7 @@ public:
         emu_.Get<GuestCpuReset>().RegisterResetListener([this](ResetLineKind) { PlaceKernel(true); });
     }
 
-    uint32_t ColdEntryPa() override { return KernelEntryPa(entry_va_); }
-
-    bool ColdEntryThumb() override { return KernelEntryThumb(entry_va_); }
-
-    uint32_t ColdStackPa() override {
-        return emu_.Get<PageTableBuilder>().InitStackTopPa();
-    }
+    ColdEntry Entry() override { return {ColdEntry::Kind::kKernelVirtual, entry_va_}; }
 
 private:
     EmmcCardBase& Card() { return emu_.Get<NokiaSeaRayWmstore>().Card(); }

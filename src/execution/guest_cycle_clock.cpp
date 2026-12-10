@@ -104,6 +104,10 @@ void GuestCycleClock::RegisterRateListener(std::function<void()> fn) {
     rate_listeners_.Add(std::move(fn));
 }
 
+void GuestCycleClock::RegisterIdleEntryListener(std::function<void()> fn) {
+    idle_entry_listeners_.Add(std::move(fn));
+}
+
 void GuestCycleClock::RegisterIdleListener(std::function<void()> fn) {
     idle_listeners_.Add(std::move(fn));
 }
@@ -287,6 +291,7 @@ void GuestCycleClock::WaitStep(void* wake_event) {
 #if CERF_DEV_MODE
     ++stat_idle_steps_;
 #endif
+    idle_cycles_ += advanced - now;
     SetCycles(advanced);
     RunDue(advanced);
     Publish(advanced);
@@ -320,6 +325,7 @@ void GuestCycleClock::LogSecond() {
 #endif
 
 void GuestCycleClock::OnCyclesRestored() {
+    idle_cycles_    = 0;
     ref_cycle_      = Cycles();
     ref_wall_ns_    = wall_->NowNs();
     guest_ns_cycle_ = ref_cycle_;

@@ -1,0 +1,7 @@
+{
+  "column": [
+    "jornada_power",
+    "smartphone_back",
+    { "button": { "keys": ["VK_F1"], "icon": "mic" } }
+  ]
+}

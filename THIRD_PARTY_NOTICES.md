@@ -56,3 +56,6 @@
 - **[mingw-w64](https://www.mingw-w64.org/)**
 - **[GStreamer](https://gstreamer.freedesktop.org/)**
 - **[GPAC](https://gpac.io/)**
+- **[be300](https://github.com/jroark/be300)**
+- **[Linux4BE](https://linux4be.com/)**
+- **[Glaze OS](https://github.com/jroark/glaze-os)**

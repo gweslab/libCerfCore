@@ -9,6 +9,7 @@
 #include "../../socs/vr4111/vr4111_id.h"
 #include "../../socs/vr4121/vr4121_id.h"
 #include "../../socs/vr4122/vr4122_id.h"
+#include "../../socs/vr4131/vr4131_id.h"
 #include "../vr5500/vr5500_id.h"
 #include <cerfcore/core/cerf_emulator.h>
 #include <cerfengine/mips/mips_cpu.h>
@@ -66,7 +67,8 @@ public:
     bool ShouldRegister() override {
         const std::string_view soc = emu_.Get<BoardContext>().GetSocId();
         return soc == SocId::Vr4101 || soc == SocId::Vr4102 || soc == SocId::Vr4111 ||
-               soc == SocId::Vr4121 || soc == SocId::Vr4122 || soc == SocId::Vr5500;
+               soc == SocId::Vr4121 || soc == SocId::Vr4122 || soc == SocId::Vr4131 ||
+               soc == SocId::Vr5500;
     }
 
     void OnReady() override {
@@ -75,8 +77,7 @@ public:
         ops_    = &emu_.Get<MipsCp0Ops>();
         MipsEngineBridge& bridge = emu_.Get<MipsEngineBridge>();
         cpu_state_ = bridge.Engine().Get<cerfengine::MipsCpu>().State();
-        config_at_reset_ = config_->ConfigReset() | (emu_.Get<MipsCoreClock>().ConfigEc() << kConfigEcShift);
-        if (config_->HasMips16()) config_at_reset_ |= kConfigM16;
+        core_clock_ = &emu_.Get<MipsCoreClock>();
         bridge.RegisterResetListener([this] { ApplyColdReset(); });
         ApplyColdReset();
     }
@@ -102,6 +103,10 @@ public:
         }
         if (rd == cerfengine::MipsCp0::kCompare) {
             d.write         = &MipsCp0Ops::WriteCompare;
+            d.write_context = ops_;
+        }
+        if (rd == cerfengine::MipsCp0::kWired) {
+            d.write         = &MipsCp0Ops::WriteWired;
             d.write_context = ops_;
         }
         if (rd == cerfengine::MipsCp0::kEntryHi) {
@@ -136,15 +141,18 @@ public:
 
 private:
     void ApplyColdReset() {
+        uint32_t config = config_->ConfigReset() | (core_clock_->ConfigEc() << kConfigEcShift);
+        if (config_->HasMips16()) config |= kConfigM16;
         cpu_state_->cp0_status = config_->StatusReset();
-        cpu_state_->cp0_config = config_at_reset_;
+        cpu_state_->cp0_config = config;
+        cpu_state_->cp0_wired  = 0;
     }
 
-    MipsProcessorConfig*      config_          = nullptr;
-    MipsCp0FieldLimits*       limits_          = nullptr;
-    MipsCp0Ops*               ops_             = nullptr;
-    cerfengine::MipsCpuState* cpu_state_       = nullptr;
-    uint32_t                  config_at_reset_ = 0;
+    MipsProcessorConfig*      config_     = nullptr;
+    MipsCp0FieldLimits*       limits_     = nullptr;
+    MipsCp0Ops*               ops_        = nullptr;
+    MipsCoreClock*            core_clock_ = nullptr;
+    cerfengine::MipsCpuState* cpu_state_  = nullptr;
 };
 
 }

@@ -3,10 +3,11 @@
   "soc_id": "vr4121",
   "device_year": 1999,
   "board_config": {
-    "rtc_host_sync": { "default": "on", "values": ["on", "off"] },
-    "rtc_start_year": { "default": "1850", "values": ["1850", "1900", "1901", "1950", "1970", "2003", "2010"] },
+    "rtc_host_sync": { "default": "on" },
+    "rtc_start_year": { "default": "1850" },
+    "dbus32": { "default": "high" },
     "dram_card_v2": { "default": "none", "values": ["none", "ibm_workpad_z50_dram_card_32mb"] },
-    "mips16en": { "default": "low", "values": ["low", "high"] }
+    "mips16en": { "default": "low" }
   },
   "notes": ["Slow emulation"],
   "ga_window_size": 100663296,

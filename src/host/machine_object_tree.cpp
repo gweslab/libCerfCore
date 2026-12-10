@@ -32,6 +32,22 @@ void MachineObjectTree::Add(MachineObject* object, MachineObject* parent) {
     Publish(MachineEvent{MachineEventKind::kAdded, object, parent, {}, 0, {}});
 }
 
+void MachineObjectTree::Remove(MachineObject* object) {
+    std::vector<Node> removed;
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        removed.push_back(Node{object, ParentLocked(object)});
+        AppendSubtreeLocked(object, removed);
+        std::erase_if(nodes_, [&](const Node& n) {
+            return std::any_of(removed.begin(), removed.end(), [&](const Node& r) { return r.object == n.object; });
+        });
+    }
+    for (auto it = removed.rbegin(); it != removed.rend(); ++it) {
+        it->object->tree_.store(nullptr, std::memory_order_release);
+        Publish(MachineEvent{MachineEventKind::kRemoved, it->object, it->parent, {}, 0, {}});
+    }
+}
+
 std::vector<MachineObject*> MachineObjectTree::Roots() { return Children(nullptr); }
 
 std::vector<MachineObject*> MachineObjectTree::Children(const MachineObject* parent) {

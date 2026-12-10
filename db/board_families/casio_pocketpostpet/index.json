@@ -7,8 +7,8 @@
   "ga_window_size": 100663296,
   "rom_placing_mode": "flat_container",
   "board_config": {
-    "rtc_host_sync": { "default": "on", "values": ["on", "off"] },
-    "rtc_start_year": { "default": "1901", "values": ["1850", "1900", "1901", "1950", "1970", "2003", "2010"] },
-    "mips16en": { "default": "low", "values": ["low", "high"] }
+    "rtc_host_sync": { "default": "on" },
+    "rtc_start_year": { "default": "1901" },
+    "mips16en": { "default": "low" }
   }
 }

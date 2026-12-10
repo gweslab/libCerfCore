@@ -31,6 +31,7 @@ struct HudLayerFace {
 
 struct HudButton {
     std::vector<uint8_t>      keys;
+    std::vector<std::string>  keyboard;
     std::vector<std::string>  action;
     HudFace                   face;
     std::vector<HudLayerFace> layer_faces;
@@ -76,6 +77,7 @@ struct HudPanel {
     double                    height = 1.0;
     HudNode                   root;
     std::vector<HudIndicator> indicators;
+    std::vector<std::string>  device;
 };
 
 struct DbHud {

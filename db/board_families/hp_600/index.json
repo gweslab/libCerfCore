@@ -3,7 +3,7 @@
   "soc_id": "sh7729",
   "device_year": 1998,
   "board_config": {
-    "rtc_host_sync": { "default": "on", "values": ["on", "off"] },
+    "rtc_host_sync": { "default": "on" },
     "ram_v2": { "default": "hp_600_ram_16mb", "values": ["hp_600_ram_16mb", "hp_600_ram_32mb"] }
   },
   "notes": [],

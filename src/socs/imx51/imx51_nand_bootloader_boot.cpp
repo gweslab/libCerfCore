@@ -80,8 +80,7 @@ public:
             kNfcRamSize, kNfcRamBase, entry_pa_, hdr.app_dest);
     }
 
-    uint32_t ColdEntryPa() override { return entry_pa_; }
-    uint32_t ColdStackPa() override { return kInitStackPa; }
+    ColdEntry Entry() override { return {ColdEntry::Kind::kPhysical, entry_pa_, kInitStackPa}; }
 
 private:
     bool FindHeader(Imx51NandStore& store, uint64_t& hdr_off, FlashHeaderV1& out) {

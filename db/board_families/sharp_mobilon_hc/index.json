@@ -14,7 +14,7 @@
       "default": "sharp_mobilon_hc_monochrome_stn",
       "values": ["sharp_mobilon_hc_monochrome_stn", "sharp_mobilon_hc_color_dstn"]
     },
-    "backlight": { "default": "none", "values": ["none", "installed"] }
+    "backlight": { "default": "none" }
   },
   "notes": [],
   "ga_color_depth": 8,

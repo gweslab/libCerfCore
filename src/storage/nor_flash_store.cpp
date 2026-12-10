@@ -1,6 +1,7 @@
 #include "nor_flash_store.h"
 
 #include "../boards/page_table_builder.h"
+#include "overlay_runs.h"
 #include <cerfcore/boards/board_context.h>
 #include <cerfcore/cpu/emulated_memory.h>
 #include <cerfcore/core/cerf_emulator.h>
@@ -10,9 +11,7 @@
 #include <cerfcore/core/device_file_types.h>
 #include <cerfcore/core/fatal.h>
 #include <cerfcore/core/host_file_bytes.h>
-#include <cerfcore/core/log.h>
 #include <cerfcore/host/machine_object_tree.h>
-#include <cerfcore/platform/host_error.h>
 #include <cerfcore/state/state_stream.h>
 
 #include <utility>
@@ -21,6 +20,16 @@
 namespace cerfcore {
 
 REGISTER_SERVICE(NorFlashStore);
+
+namespace {
+
+constexpr cerf::overlay_runs::Fields kOverlayRunFields{"overlay_run_count", "overlay_run_offset",
+                                                       "overlay_run_length"};
+
+}
+
+NorFlashStore::NorFlashStore(CerfEmulator& emu)
+    : Service(emu), storage_([this](const char* message) { emu_.Get<Fatal>().UserError("%s", message); }) {}
 
 std::string NorFlashStore::ImagePath() const {
     const DeviceConfig& cfg = emu_.Get<DeviceConfig>();
@@ -37,12 +46,7 @@ bool NorFlashStore::ShouldRegister() {
 }
 
 void NorFlashStore::OnReady() {
-    const std::string path = ImagePath();
-    if (!file_.Open(path, host_platform::FileMode::kReadWriteExisting))
-        emu_.Get<Fatal>().UserError("%s: cannot open '%s' (error %u)", kObjectName, path.c_str(),
-                                    host_platform::LastErrorCode());
     emu_.Get<MachineObjectTree>().Add(this);
-    LOG(Boot, "NorFlashStore: image '%s'\n", path.c_str());
     for (const auto& region : emu_.Get<PageTableBuilder>().BackedMemoryRegions()) {
         if (region.kind != MemoryKind::kStorage) continue;
         Load(emu_.Get<EmulatedMemory>().Translate(region.pa_base), region.size);
@@ -52,17 +56,7 @@ void NorFlashStore::OnReady() {
 }
 
 void NorFlashStore::Load(uint8_t* array, uint32_t size) {
-    const std::string path  = ImagePath();
-    uint64_t          bytes = 0;
-    if (!file_.Size(bytes))
-        emu_.Get<Fatal>().UserError("%s: cannot read the size of '%s'", kObjectName, path.c_str());
-    if (bytes != size)
-        emu_.Get<Fatal>().UserError("%s: '%s' holds %llu bytes; the flash array holds %u bytes",
-                                    kObjectName, path.c_str(), static_cast<unsigned long long>(bytes),
-                                    size);
-    uint32_t done = 0;
-    if (!file_.SeekTo(0) || !file_.Read(array, size, done) || done != size)
-        emu_.Get<Fatal>().UserError("%s: read of '%s' failed", kObjectName, path.c_str());
+    storage_.Bind(kObjectName, ImagePath(), array, size, host_platform::FileMode::kReadWriteExisting);
     array_ = array;
     size_  = size;
 }
@@ -92,42 +86,21 @@ void NorFlashStore::SetOverlayActive(uint32_t offset, OverlayByte& entry, bool a
 }
 
 void NorFlashStore::SaveState(StateWriter& w) const {
-    std::vector<std::pair<uint32_t, uint32_t>> runs;
-    for (const auto& [offset, entry] : overlay_) {
-        if (!entry.active) continue;
-        if (!runs.empty() && runs.back().first + runs.back().second == offset)
-            ++runs.back().second;
-        else
-            runs.push_back({offset, 1u});
-    }
-    w.Write<uint64_t>("overlay_run_count", runs.size());
-    for (const auto& [offset, length] : runs) {
-        w.Write("overlay_run_offset", offset);
-        w.Write("overlay_run_length", length);
-    }
+    std::vector<uint32_t> active;
+    for (const auto& [offset, entry] : overlay_)
+        if (entry.active) active.push_back(offset);
+    cerf::overlay_runs::Save(w, kOverlayRunFields, active);
 }
 
 void NorFlashStore::RestoreState(StateReader& r) {
-    uint64_t count = 0;
-    r.Read("overlay_run_count", count);
-    std::vector<std::pair<uint32_t, uint32_t>> runs;
-    for (uint64_t i = 0; i < count; ++i) {
-        uint32_t offset = 0, length = 0;
-        r.Read("overlay_run_offset", offset);
-        r.Read("overlay_run_length", length);
-        runs.push_back({offset, length});
-    }
-    size_t run = 0;
-    for (auto& [offset, entry] : overlay_) {
-        while (run < runs.size() && uint64_t(runs[run].first) + runs[run].second <= offset) ++run;
-        SetOverlayActive(offset, entry, run < runs.size() && runs[run].first <= offset);
-    }
+    const cerf::overlay_runs::Runs runs = cerf::overlay_runs::Load(r, kOverlayRunFields);
+    size_t cursor = 0;
+    for (auto& [offset, entry] : overlay_)
+        SetOverlayActive(offset, entry, cerf::overlay_runs::Covers(runs, cursor, offset));
 }
 
 void NorFlashStore::Store(uint32_t offset, const uint8_t* bytes, uint32_t length) {
-    if (!file_.SeekTo(offset) || !file_.WriteAll(bytes, length))
-        emu_.Get<Fatal>().UserError("%s: write of %u bytes at offset 0x%08X to '%s' failed",
-                                    kObjectName, length, offset, ImagePath().c_str());
+    storage_.WriteAt(offset, bytes, length);
     MarkTx();
 }
 

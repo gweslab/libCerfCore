@@ -3,8 +3,8 @@
   "soc_id": "sa1110",
   "device_year": 2000,
   "board_config": {
-    "rtc_host_sync": { "default": "on", "values": ["on", "off"] },
-    "rtc_start_year": { "default": "1950", "values": ["1900", "1901", "1950", "1970", "2003", "2010"] },
+    "rtc_host_sync": { "default": "on" },
+    "rtc_start_year": { "default": "1950" },
     "ram_v2": {
       "default": "samsung_k4s281632b",
       "values": ["compaq_ipaq_h3000_ram_16mb", "samsung_k4s281632b", "compaq_ipaq_h3000_ram_64mb"]

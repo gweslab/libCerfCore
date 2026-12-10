@@ -1,0 +1,13 @@
+{
+  "row": [
+    {
+      "grow": 2,
+      "column": [
+        "arrows"
+      ]
+    },
+    { "button": { "keys": ["VK_F2"], "icon": "apps" } },
+    { "button": { "keys": ["VK_F3"], "icon": "calendar_month" } },
+    { "button": { "keys": ["VK_F4"], "icon": "contacts" } }
+  ]
+}

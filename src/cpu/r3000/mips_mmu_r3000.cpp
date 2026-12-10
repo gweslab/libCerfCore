@@ -52,9 +52,9 @@ public:
                                         &WriteIndexed, &WriteRandom, &Probe, &Read};
     }
 
-    uint32_t RandomIndex(cerfengine::MipsCpuState* st) override {
-        return NextRandom(kRandomFirst, st->nb_tlb - kRandomFirst);
-    }
+    uint32_t RandomIndex(cerfengine::MipsCpuState* st) override { return CountDown(kRandomFirst, st->nb_tlb - 1u); }
+
+    uint32_t RandomRegister(cerfengine::MipsCpuState* st) override { return RandomIndex(st) << kIndexShift; }
 
 private:
     static void CERFENGINE_FASTCALL WriteIndexed(void*, cerfengine::MipsTlbContext& ctx) {

@@ -3,7 +3,8 @@
 #include <cerfcore/core/cerf_emulator.h>
 #include <cerfcore/core/cerf_paths.h>
 #include <cerfcore/core/config_json.h>
-#include <cerfcore/core/ga_palette_json.h>
+#include <cerfcore/core/rgb_colors_json.h>
+#include <cerfcore/peripherals/cerf_virt/cerf_virt_addr_map.h>
 
 #include <nlohmann/json.hpp>
 
@@ -26,7 +27,8 @@ void GaPaletteDatabase::OnReady() {
     const nlohmann::json root = CfgReadInstalledJsonFile(DbJsonPath());
     for (const auto& p : root.at(kGuestAdditions).at(kPalettes))
         palettes_.push_back(DbGaPalette{p.at(kId).get<std::string>(), p.at(kName).get<std::string>(),
-                                        p.at(kBpp).get<uint32_t>(), GaPaletteFromJson(p.at(kValues)).value()});
+                                        p.at(kBpp).get<uint32_t>(),
+                                        RgbColorsFromJson(p.at(kValues), CerfVirt::kPaletteEntries).value()});
 }
 
 const DbGaPalette* GaPaletteDatabase::DefaultFor(uint32_t bpp) const {

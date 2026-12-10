@@ -95,15 +95,13 @@ private:
     void PatchAt(uint64_t offset, const void* src, size_t n);
     void Fail(const char* what, uint32_t gle);
 
-    CerfEmulator&           emu_;
-    std::string             final_path_;
-    std::string             temp_path_;
-    host_platform::HostFile file_;
-    uint64_t                bytes_written_ = 0;
+    CerfEmulator&                      emu_;
+    host_platform::HostFileReplacement replacement_;
+    host_platform::HostFile            file_;
+    uint64_t                           bytes_written_ = 0;
     std::vector<uint64_t> frames_;
     std::string           error_;
     bool                  ok_            = false;
-    bool                  committed_     = false;
 };
 
 class StateReader {
