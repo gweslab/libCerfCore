@@ -1,15 +1,14 @@
 #include "../src/boot/asus_galaxy_image.h"
 #include "../src/boot/ce_imgfs_walker.h"
 #include "../src/boot/rom_record_layout.h"
-#include <cerfcore/boot/rom_parser_service.h>
 #include <cerfcore/core/byte_order.h>
 
 #include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstring>
+#include <span>
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace {
@@ -173,14 +172,14 @@ int main() {
         std::string error;
         Check(ri::DecodeAsusGalaxyCap(Encode(image), result, error),
               "package with trailing partition decodes", failures);
-        cerfcore::ParsedRom rom;
-        rom.container_storage = std::move(result.storage);
-        rom.imgfs_file_off = uint32_t(result.imgfs_offset);
-        rom.imgfs_partition_end = result.imgfs_end;
-        const auto storage = rom.ImgfsBackingBytes();
-        const auto translator = imgfs::Translator::Detect(storage, rom.imgfs_file_off);
-        const auto modules = imgfs::CollectModules(storage, translator, 0x200, 1, ri::kAsusGalaxySectorBytes);
-        Check(modules.size() == 1 && modules.front().dirent_off == 0x1A08,
+        const auto storage = std::span<const uint8_t>(result.storage).first(result.imgfs_end);
+        const auto translator = imgfs::Translator::Detect(storage, result.imgfs_offset);
+        const imgfs::VolumeRead read = [&](uint32_t offset, uint32_t length) {
+            return translator.Read(storage, offset, length);
+        };
+        const auto dirents = imgfs::EnumerateChain(read, 0x200, ri::kAsusGalaxySectorBytes);
+        const auto modules = imgfs::CollectModules(dirents, read);
+        Check(modules.size() == 1 && translator.Translate(uint32_t(modules.front().dirent_off)) == 0x1A08,
               "module scan excludes directory in trailing partition", failures);
         Check(translator.Translate(0x400) == SIZE_MAX,
               "logical IMGFS addresses stop at the partition end", failures);
