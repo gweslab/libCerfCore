@@ -1,5 +1,5 @@
 #include "asus_galaxy_family_id.h"
-#include "gem02a_modem.h"
+#include "../../peripherals/asus_gem02a/gem02a_modem.h"
 #include "../../socs/pxa27x/pxa27x_ffuart.h"
 
 #include <cerfcore/boards/board_context.h>

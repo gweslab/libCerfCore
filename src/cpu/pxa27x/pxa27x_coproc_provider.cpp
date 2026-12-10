@@ -82,10 +82,6 @@ public:
     }
 
     void RestoreState(StateReader& r) override {
-        if (r.Remaining() == 0u) {
-            ResetMonitor();
-            return;
-        }
         r.Read("xsc2_pmnc", monitor_control_);
         r.Read("xsc2_inten", interrupt_enable_);
         r.Read("xsc2_flag", overflow_);

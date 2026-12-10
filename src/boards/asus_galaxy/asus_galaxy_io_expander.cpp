@@ -118,13 +118,6 @@ void AsusGalaxyIoExpander::SaveState(StateWriter& w) {
 
 void AsusGalaxyIoExpander::RestoreState(StateReader& r) {
     pressed_front_keys_ = 0u;
-    if (r.Remaining() == 0u) {
-        output_ = direction_ = observed_ = 0xFFFFu;
-        polarity_ = command_ = port_ = 0;
-        awaiting_command_ = true;
-        card_present_ = false;
-        return;
-    }
     r.Read("expander_output", output_);
     r.Read("expander_polarity", polarity_);
     r.Read("expander_direction", direction_);

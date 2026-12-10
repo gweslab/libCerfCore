@@ -28,10 +28,6 @@ constexpr uint8_t kCenter = 1u << 4;
 using FrontKey = AsusGalaxyIoExpander::FrontKey;
 constexpr uint32_t ExpanderKey(FrontKey key) { return kExpander | static_cast<uint32_t>(key); }
 
-/* ASUS pxa27x_keypad_Us.dll: the matrix table is at 0x0125C62C.
-   The scanner at 0x01254DF8 turns codes 0x13 and 0x1F into the OK and
-   mode-switch chords. The handler at 0x0125527C reads Call, End, Clear
-   and Start from active-low inputs on the I2C expander. */
 const std::vector<KeyBinding> kBindings = {
     {0x30, MatrixCell(1, 5), nullptr,          0, 0},
     {0x31, MatrixCell(2, 0), nullptr,          0, 0},
@@ -60,8 +56,6 @@ const std::vector<KeyBinding> kBindings = {
     {0x0D, kJoystick | kCenter, nullptr,      0, 0},
 };
 
-/* The ROM reads these active-low GPxLR inputs at 0x012542AC. Its
-   contact table at 0x0125C208 maps overlapping contacts to directions. */
 constexpr std::array<uint32_t, 5> kJoystickGpios = {87, 23, 90, 26, 95};
 constexpr uint8_t kDirectionContacts[] = {
     0x00, 0x15, 0x1A, 0x00, 0x1C, 0x14, 0x18, 0x00,
@@ -98,7 +92,7 @@ public:
         uint32_t code;
         if (!emu_.Get<KeyboardMap>().BaseDeviceCode(vk, code)) return;
         if (code & kExpander) {
-            auto& expander = static_cast<AsusGalaxyIoExpander&>(emu_.Get<Pxa27xI2cDevice>());
+            auto& expander = emu_.Get<AsusGalaxyIoExpander>();
             expander.SetFrontKeyPressed(static_cast<FrontKey>(code & 0xFFu), !key_up);
             return;
         }

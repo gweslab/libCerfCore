@@ -65,7 +65,7 @@ void Pxa27xPowerI2c::SaveState(StateWriter& w) {
 
 void Pxa27xPowerI2c::RestoreState(StateReader& r) {
     unit_.RestoreState(r);
-    if (auto* device = emu_.TryGet<Pxa27xPowerI2cDevice>(); device && r.Remaining() != 0)
+    if (auto* device = emu_.TryGet<Pxa27xPowerI2cDevice>())
         device->RestoreState(r);
 }
 

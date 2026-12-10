@@ -4,6 +4,7 @@
 #include "../../net/virtual_access_point.h"
 #include <cerfcore/core/byte_order.h>
 #include <cerfcore/core/cerf_emulator.h>
+#include <cerfcore/core/fatal.h>
 #include <cerfcore/core/log.h>
 
 #include <algorithm>
@@ -16,13 +17,18 @@ namespace {
 
 constexpr uint16_t kGetHardwareSpec = 0x0003u;
 constexpr uint16_t kScan = 0x0006u;
+constexpr uint16_t kMulticastAddress = 0x0010u;
 constexpr uint16_t kAuthenticate = 0x0011u;
 constexpr uint16_t kManagementInformation = 0x0016u;
+constexpr uint16_t kMacRegisterAccess = 0x0019u;
 constexpr uint16_t kRadioControl = 0x001Cu;
+constexpr uint16_t kTransmitPower = 0x001Eu;
 constexpr uint16_t kReadRssi = 0x001Fu;
+constexpr uint16_t kDataRate = 0x0022u;
 constexpr uint16_t kDeauthenticate = 0x0024u;
 constexpr uint16_t kMacControl = 0x0028u;
 constexpr uint16_t kAssociate = 0x0050u;
+constexpr uint16_t kSleepParameters = 0x0066u;
 constexpr uint16_t kLegacyAssociateReply = 0x8012u;
 constexpr uint16_t kResponseFlag = 0x8000u;
 constexpr uint16_t kUnsupportedCommand = 0x0002u;
@@ -74,9 +80,15 @@ void MarvellCf8381Card::RunFirmwareCommand(uint16_t command, uint16_t request_si
     case kMacControl:
         response_length_ = WriteMacControlResponse(request_size);
         break;
-    default:
+    case kMulticastAddress:
+    case kMacRegisterAccess:
+    case kTransmitPower:
+    case kDataRate:
+    case kSleepParameters:
         response_length_ = 0u;
         break;
+    default:
+        emu_.Get<Fatal>().Die("CF8381: unsupported firmware command 0x%04X (%u bytes)", command, request_size);
     }
     if (!response_length_) {
         response_length_ = kCommandHeaderBytes;

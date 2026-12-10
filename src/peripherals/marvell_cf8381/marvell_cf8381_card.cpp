@@ -1,8 +1,9 @@
 #include "marvell_cf8381_card.h"
 
-#include "../../peripherals/pcmcia/pcmcia_slot.h"
+#include "../pcmcia/pcmcia_slot.h"
 #include <cerfcore/core/byte_order.h>
 #include <cerfcore/core/cerf_emulator.h>
+#include <cerfcore/core/fatal.h>
 #include <cerfcore/core/log.h>
 #include <cerfcore/state/state_stream.h>
 
@@ -128,7 +129,6 @@ void MarvellCf8381Card::SaveState(StateWriter& w) {
 void MarvellCf8381Card::RestoreState(StateReader& r) {
     Reset();
     r.Read("config_option", config_option_);
-    if (r.Remaining() == 0u) return;
     r.Read("host_status", host_status_);
     r.Read("host_mask", host_mask_);
     r.Read("command_length", command_length_);
@@ -136,7 +136,6 @@ void MarvellCf8381Card::RestoreState(StateReader& r) {
     if (command_written_ > command_.size()) r.Reject("CF8381 command FIFO length %u", command_written_);
     r.ReadBytes("command_data", command_.data(), command_written_);
     boot_.RestoreState(r);
-    if (r.Remaining() == 0u) return;
     r.Read("card_interrupt", card_interrupt_);
     r.Read("response_length", response_length_);
     r.Read("response_read", response_read_);
@@ -145,12 +144,9 @@ void MarvellCf8381Card::RestoreState(StateReader& r) {
         r.Reject("CF8381 interrupt 0x%04X or response FIFO length %u, read offset %u invalid",
                  card_interrupt_, response_length_, response_read_);
     r.ReadBytes("response_data", response_.data(), response_length_);
-    if (r.Remaining() != 0u) {
-        r.Read("radio_control", radio_control_);
-        if ((radio_control_ & ~kRadioControlMask) != 0u)
-            r.Reject("CF8381 radio control 0x%04X", radio_control_);
-    }
-    if (r.Remaining() == 0u) return;
+    r.Read("radio_control", radio_control_);
+    if ((radio_control_ & ~kRadioControlMask) != 0u)
+        r.Reject("CF8381 radio control 0x%04X", radio_control_);
     r.Read("associated", associated_);
     r.Read("mac_control", mac_control_);
     r.Read("tx_sequence", tx_sequence_);
@@ -174,16 +170,12 @@ void MarvellCf8381Card::RestoreState(StateReader& r) {
         r.ReadBytes("rx_data", packet.data(), packet.size());
     }
     if (rx_read_ > ReceiveLength()) r.Reject("CF8381 RX FIFO read offset %u", rx_read_);
-    if (r.Remaining() != 0u) {
-        r.Read("bss_type", bss_type_);
-        r.Read("rts_threshold", rts_threshold_);
-        r.Read("fragmentation_threshold", fragmentation_threshold_);
-    }
-    if (r.Remaining() != 0u) {
-        r.Read("config_status", config_status_);
-        if (config_status_ & ~kWritableConfigStatus)
-            r.Reject("CF8381 configuration status 0x%02X", config_status_);
-    }
+    r.Read("bss_type", bss_type_);
+    r.Read("rts_threshold", rts_threshold_);
+    r.Read("fragmentation_threshold", fragmentation_threshold_);
+    r.Read("config_status", config_status_);
+    if (config_status_ & ~kWritableConfigStatus)
+        r.Reject("CF8381 configuration status 0x%02X", config_status_);
 }
 
 void MarvellCf8381Card::PostRestore() {
@@ -235,7 +227,8 @@ uint16_t MarvellCf8381Card::ReadIo16(uint32_t offset) {
     case kScratch:        return uint16_t(boot_.Scratch()) << 8u;
     case kTxSequence:     return tx_sequence_;
     case kTxStatus:       return tx_status_;
-    default:              return 0xFFFFu;
+    default:
+        emu_.Get<Fatal>().Die("CF8381: unknown 16-bit I/O read at 0x%02X", offset);
     }
 }
 
@@ -258,6 +251,8 @@ void MarvellCf8381Card::WriteIo8(uint32_t offset, uint8_t value) {
                reg == kTxLength || reg == kTxSequence) {
         const uint16_t old_value = ReadIo16(reg);
         WriteIo16(reg, static_cast<uint16_t>((old_value & ~(0xFFu << shift)) | (uint32_t(value) << shift)));
+    } else {
+        emu_.Get<Fatal>().Die("CF8381: unknown 8-bit I/O write at 0x%02X = 0x%02X", offset, value);
     }
 }
 
@@ -303,6 +298,8 @@ void MarvellCf8381Card::WriteIo16(uint32_t offset, uint16_t value) {
     case kTxSequence:
         tx_sequence_ = value;
         break;
+    default:
+        emu_.Get<Fatal>().Die("CF8381: unknown 16-bit I/O write at 0x%02X = 0x%04X", offset, value);
     }
 }
 

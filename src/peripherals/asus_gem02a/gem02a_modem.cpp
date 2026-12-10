@@ -209,7 +209,6 @@ void Gem02aModem::Save(StateWriter& w) const {
 }
 
 void Gem02aModem::Restore(StateReader& r) {
-    if (!r.Remaining()) return;  // Saves made before the onboard GSM modem was modeled.
     uint32_t size = 0;
     r.Read("gem02a_command_size", size);
     if (size > kMaxCommandBytes) r.Reject("GEM02A command size %u is out of range", size);

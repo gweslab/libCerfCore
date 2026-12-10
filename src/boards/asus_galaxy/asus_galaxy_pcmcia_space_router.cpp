@@ -1,7 +1,7 @@
 #include "../../peripherals/pcmcia/pcmcia_space_router.h"
 
 #include "asus_galaxy_family_id.h"
-#include "marvell_cf8381_card.h"
+#include "../../peripherals/marvell_cf8381/marvell_cf8381_card.h"
 #include "../../peripherals/pcmcia/pcmcia_slot.h"
 #include "../../socs/pxa27x/pxa27x_gpio.h"
 #include <cerfcore/boards/board_context.h>

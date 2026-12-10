@@ -408,10 +408,6 @@ void Pxa27xRtc::RestoreState(StateReader& r) {
     SetWristwatch(ww_live);
     calendar_.day_of_week = dow;
     calendar_.anchor_day = Pxa27xWristwatchCalendar::EpochDay(ww_live);
-    alarms_ = {};
-    ww_alarm_rtsr_ = 0u;
-    if (r.Remaining() == 0u) return;
-
     r.Read("ww_alarm_rtsr", ww_alarm_rtsr_);
     if ((ww_alarm_rtsr_ & ~(kWristwatchStatus | kWristwatchEnable)) != 0u)
         r.Reject("invalid PXA27x wristwatch alarm status");

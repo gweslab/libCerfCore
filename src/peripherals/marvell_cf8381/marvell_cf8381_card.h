@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../../peripherals/pcmcia/pcmcia_card.h"
+#include "../pcmcia/pcmcia_card.h"
 #include "../../net/network_backend.h"
 #include "marvell_cf8381_boot.h"
 
