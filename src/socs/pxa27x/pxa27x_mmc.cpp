@@ -9,6 +9,8 @@
 #include <cerfcore/socs/guest_cpu_reset.h>
 #include <cerfcore/state/state_stream.h>
 #include "../irq_controller.h"
+#include "../pxa2xx/pxa2xx_dma.h"
+#include "../pxa2xx/pxa2xx_dma_mmio_port.h"
 
 #include <algorithm>
 #include <array>
@@ -17,6 +19,12 @@
 namespace cerfcore {
 
 namespace {
+
+constexpr uint32_t kMmcBase = 0x41100000u;
+constexpr uint32_t kReceiveFifo = 0x40u;
+constexpr uint32_t kTransmitFifo = 0x44u;
+constexpr uint32_t kDmaReceiveRequest = 21;
+constexpr uint32_t kDmaTransmitRequest = 22;
 
 /* Intel PXA27x Developer's Manual 280000-001 Table 15-28 (page 15-44) "MMC
    Controller Register Summary": "0x4110_0000 MMC_STRPCL" .. "0x4110_004C
@@ -31,6 +39,9 @@ public:
     }
     void OnReady() override {
         ResetRegisters();
+        dma_ = &emu_.Get<Pxa2xxDma>();
+        dma_->RegisterPort(kDmaReceiveRequest, &dma_rx_);
+        dma_->RegisterPort(kDmaTransmitRequest, &dma_tx_);
         emu_.Get<GuestCpuReset>().RegisterResetListener([this](ResetLineKind) {
             ResetRegisters();
             UpdateIrq();
@@ -38,7 +49,7 @@ public:
         emu_.Get<PeripheralDispatcher>().Register(this);
     }
 
-    uint32_t MmioBase() const override { return 0x41100000u; }
+    uint32_t MmioBase() const override { return kMmcBase; }
     uint32_t MmioSize() const override { return 0x00000050u; }
 
     uint32_t ReadWord (uint32_t addr) override;
@@ -56,8 +67,6 @@ public:
     }
 
 private:
-    /* Table 15-8 (page 15-29): "13 R END_CMD_RES", "12 R PRG_DONE", "11 R
-       DATA_TRAN_DONE", "8 R CLK_EN", "5 R RES_CRC_ERR", "1 R TIME_OUT_RES". */
     static constexpr uint32_t kStatClkEn        = 0x00000100u;
     static constexpr uint32_t kStatEndCmdRes    = 0x00002000u;
     static constexpr uint32_t kStatPrgDone      = 0x00001000u;
@@ -66,8 +75,6 @@ private:
     static constexpr uint32_t kStatTimeOutRes   = 0x00000002u;
     static constexpr uint32_t kStatTimeOutRead  = 0x00000001u;
 
-    /* Table 15-19 (pages 15-37..15-39): "31:13 reserved", "9 R RES_ERR", "4 R
-       CLK_IS_OFF", "2 R END_CMD_RES", "1 R PRG_DONE", "0 R DATA_TRAN_DONE". */
     static constexpr uint32_t kIRegEndCmdRes    = 0x00000004u;
     static constexpr uint32_t kIRegPrgDone      = 0x00000002u;
     static constexpr uint32_t kIRegDataTranDone = 0x00000001u;
@@ -82,8 +89,6 @@ private:
     static constexpr uint32_t kStrpclStrtClk = 0x00000002u;
     static constexpr uint32_t kStrpclStopClk = 0x00000001u;
 
-    /* Table 15-11 (page 15-32): "31:14 reserved", "9 reserved", "10 R/W
-       STOP_TRAN". */
     static constexpr uint32_t kCmdatRw       = 0x00003DFFu;
     static constexpr uint32_t kCmdatStopTran = 0x00000400u;
     static constexpr uint32_t kCmdatResponseType = 0x3u;
@@ -110,14 +115,12 @@ private:
        Transmission bit in command sequence and cannot be changed." */
     static constexpr uint32_t kCmdTransmissionBit = 0x00000040u;
 
-    /* Section 15.9.5 (page 15-31): "Writing the MMC_CMDAT register clears the
-       MMC_STAT register and clears the FIFOs unless the STOP_TRAN bit is being
-       written to a 1 or the command is SDIO CMD52." */
     static constexpr uint32_t kCmdIndexSdio52 = 52u;
 
     /* Table 25-3 (page 25-7) "ICPR Bit Definitions": "23 R MMC". */
     static constexpr int kIntcMmc = 23;
 
+    bool DmaRequest(bool receive) const;
     uint32_t Stat() const;
     uint32_t IReg() const;
     void     ArmCommandSequence(uint32_t cmdat);
@@ -134,14 +137,7 @@ private:
        every command sequence." */
     uint32_t stat_events_ = 0u;
     bool     clk_on_      = false;
-    /* sdhc_pxa27x_b2.dll FUN_022736a4 reaches MMC_CMDAT at 0x0227396C while
-       MMCLK is stopped, MMC_STRPCL at 0x022739C0, MMC_STAT at 0x022739D0. The
-       CMDAT pointer at 0x01DD9350 is set in FUN_02273b54 and dereferenced
-       nowhere else in the module. */
     bool     cmd_armed_   = false;
-    /* Table 15-19 (page 15-38): "1 = MMCLK has been turned off, due to stop bit
-       in STRP_CLK register. Cleared by the MMC_STAT[CLK_EN] bit when the clock
-       is started." */
     bool     clk_is_off_  = false;
 
     uint32_t clkrt_    = 0u;
@@ -162,6 +158,10 @@ private:
     uint32_t blocks_left_ = 0u;
     uint32_t data_offset_ = 0u;
     std::array<uint8_t, kBlklenRw> tx_block_{};
+    Pxa2xxDma* dma_ = nullptr;
+    Pxa2xxDmaMmioPort dma_rx_{true, kMmcBase + kReceiveFifo, [this] { return DmaRequest(true); }};
+    Pxa2xxDmaMmioPort dma_tx_{false, kMmcBase + kTransmitFifo, [this] { return DmaRequest(false); }};
+    uint32_t dma_request_mask_ = 0;
 
     void ResetRegisters() {
         stat_events_ = 0u;
@@ -194,9 +194,15 @@ enum : uint32_t {
     kOffCmdat   = 0x10, kOffResto  = 0x14, kOffRdto   = 0x18, kOffBlklen  = 0x1C,
     kOffNumblk  = 0x20, kOffPrtbuf = 0x24, kOffIMask  = 0x28, kOffIReg    = 0x2C,
     kOffCmd     = 0x30, kOffArgh   = 0x34, kOffArgl   = 0x38, kOffRes     = 0x3C,
-    kOffRxfifo  = 0x40, kOffTxfifo = 0x44, kOffRdwait = 0x48, kOffBlksRem = 0x4C,
+    kOffRxfifo  = kReceiveFifo, kOffTxfifo = kTransmitFifo, kOffRdwait = 0x48, kOffBlksRem = 0x4C,
     kOffEnd     = 0x50,
 };
+
+bool Pxa27xMmc::DmaRequest(bool receive) const {
+    const uint32_t mode = cmdat_ & (kCmdatDma | kCmdatWrite);
+    return clk_on_ && blocks_left_ != 0u && data_offset_ < blklen_
+        && mode == (receive ? kCmdatDma : kCmdatDma | kCmdatWrite);
+}
 
 uint32_t Pxa27xMmc::Stat() const {
     uint32_t stat = stat_events_ | (clk_on_ ? kStatClkEn : 0u);
@@ -206,10 +212,6 @@ uint32_t Pxa27xMmc::Stat() const {
     return stat;
 }
 
-/* Table 15-19 (page 15-39): "Cleared by the MMC_STAT[END_CMD_RES] bit",
-   "Cleared by the MMC_STAT[PRG_DONE] bit", "Cleared by the
-   MMC_STAT[DATA_TRAN_DONE] bit". Section 15.9.12 (page 15-37): "If RES_ERR or
-   DAT_ERR occurs, the type of error is in the MMC_STAT register." */
 uint32_t Pxa27xMmc::IReg() const {
     uint32_t v = 0u;
     if (stat_events_ & kStatEndCmdRes)                     v |= kIRegEndCmdRes;
@@ -259,7 +261,7 @@ void Pxa27xMmc::RunCommandSequence() {
         return;
     }
     blocks_left_ = numblk_;
-    if (blocks_left_ == 0u || blklen_ == 0u || (cmdat_ & kCmdatDma) ||
+    if (blocks_left_ == 0u || blklen_ == 0u ||
         ((cmdat_ & kCmdatWrite) == 0u && card->ReadData().size() != blklen_))
         DataTimeout();
 }
@@ -369,6 +371,12 @@ void Pxa27xMmc::UpdateIrq() {
     auto& intc = emu_.Get<IrqController>();
     if (active) intc.AssertIrq  (kIntcMmc);
     else        intc.DeAssertIrq(kIntcMmc);
+    const uint32_t requests = (DmaRequest(true) ? kIRegRxRequest : 0u) |
+                              (DmaRequest(false) ? kIRegTxRequest : 0u);
+    if (requests != dma_request_mask_) {
+        dma_request_mask_ = requests;
+        dma_->OnPortChange();
+    }
 }
 
 uint32_t Pxa27xMmc::ReadWord(uint32_t addr) {
@@ -473,24 +481,13 @@ void Pxa27xMmc::RestoreState(StateReader& r) {
     r.Read("rdto", rdto_);   r.Read("blklen", blklen_);  r.Read("numblk", numblk_); r.Read("i_mask", i_mask_);
     r.Read("cmd", cmd_);    r.Read("argh", argh_);    r.Read("argl", argl_);   r.Read("rdwait", rdwait_);
     r.Read("blks_rem", blks_rem_);
-    response_.fill(0);
-    response_index_ = 0;
-    blocks_left_ = 0;
-    data_offset_ = 0;
-    tx_block_.fill(0);
-    if (r.Remaining() != 0u) {
-        r.Read("response", response_); r.Read("response_index", response_index_);
-        r.Read("blocks_left", blocks_left_); r.Read("data_offset", data_offset_);
-        r.Read("tx_block", tx_block_);
-        if (response_index_ > response_.size() || blklen_ > kBlklenRw || data_offset_ > blklen_)
-            r.Reject("Pxa27xMmc response index %u or block offset %u of %u out of range",
-                     response_index_, data_offset_, blklen_);
-    }
-    if (r.Remaining() != 0u) {
-        auto* card = emu_.Get<MmcSlots>().Card(0);
-        if (!card) r.Reject("Pxa27xMmc has card state but no card service");
-        card->RestoreState(r);
-    }
+    r.Read("response", response_); r.Read("response_index", response_index_);
+    r.Read("blocks_left", blocks_left_); r.Read("data_offset", data_offset_);
+    r.Read("tx_block", tx_block_);
+    if (response_index_ > response_.size() || blklen_ > kBlklenRw || data_offset_ > blklen_)
+        r.Reject("Pxa27xMmc response index %u or block offset %u of %u out of range",
+                 response_index_, data_offset_, blklen_);
+    if (auto* card = emu_.Get<MmcSlots>().Card(0)) card->RestoreState(r);
 }
 
 }
