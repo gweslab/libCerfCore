@@ -14,6 +14,7 @@
 #include "../socs/imx51/imx51_nand_store.h"
 #include "../storage/nor_flash_store.h"
 
+#include <algorithm>
 #include <string>
 
 namespace cerfcore {
@@ -27,17 +28,22 @@ bool DeviceNotFoundService::IsDevicePresent() {
     if (!cfg.rom_primary.empty() &&
         host_platform::HostFileExists(ResolveDeviceFile(cfg.device_name, cfg.rom_primary)))
         return true;
-    if (HasEmmcStore()) return true;
+    if (HasBootStorage()) return true;
     if (auto* sf = emu_.TryGet<SecFlash>(); sf && sf->IsPresent()) return true;
     if (emu_.TryGet<NorFlashStore>()) return true;
     return emu_.TryGet<Imx51NandStore>() != nullptr;
 }
 
-bool DeviceNotFoundService::HasEmmcStore() {
+bool DeviceNotFoundService::HasBootStorage() {
     const auto& cfg = emu_.Get<DeviceConfig>();
-    for (const DeviceFileType& type : emu_.Get<DeviceFileTypes>().ForBoard(cfg.board_id)) {
-        if (type.section == DeviceFileSection::kStorage && type.id == config_key::kStorageEmmc)
-            return HostFileNonEmpty(ResolveDeviceFile(cfg.device_name, cfg.storage_emmc));
+    const auto types = emu_.Get<DeviceFileTypes>().ForBoard(cfg.board_id);
+    for (const DeviceFileType& type : types) {
+        if (type.section == DeviceFileSection::kStorage && type.id == config_key::kStorageEmmc &&
+            HostFileNonEmpty(ResolveDeviceFile(cfg.device_name, cfg.storage_emmc))) return true;
+        const auto& substitutes = type.optional_for_storage_ids;
+        if (type.section == DeviceFileSection::kRom &&
+            std::ranges::find(substitutes, config_key::kStorageNand) != substitutes.end() &&
+            HostFileNonEmpty(ResolveDeviceFile(cfg.device_name, cfg.storage_nand))) return true;
     }
     return false;
 }

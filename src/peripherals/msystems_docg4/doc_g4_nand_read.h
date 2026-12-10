@@ -5,7 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <map>
+#include <functional>
 #include <optional>
 #include <span>
 
@@ -28,7 +28,9 @@ public:
     static constexpr size_t kRawImageBytes = kRowCount * kRowBytes;
 
     // The backing image contains main and spare bytes, interleaved by sector.
-    bool SetRawImage(std::span<const uint8_t> image);
+    using Persist = std::function<void(size_t offset, uint32_t length)>;
+
+    bool SetRawImage(std::span<uint8_t> image, Persist persist = {});
     bool HasRawImage() const { return !raw_image_.empty(); }
     bool EraseBlockForRow(uint16_t row);
     bool ProgramSector(uint16_t row, size_t subpage, std::span<const uint8_t, kSectorBytes> data);
@@ -61,9 +63,8 @@ private:
     size_t TransferBytes() const;
     bool ReadingSector() const;
 
-    std::span<const uint8_t> raw_image_;
-    std::array<uint8_t, kRowCount / kRowsPerEraseBlock> erased_blocks_{};
-    std::map<uint32_t, std::array<uint8_t, kSectorBytes>> programmed_sectors_;
+    std::span<uint8_t> raw_image_;
+    Persist persist_;
     std::array<uint8_t, kRowBytes> page_{};
     DocG4BchParity syndrome_{};
     Transfer transfer_ = Transfer::None;

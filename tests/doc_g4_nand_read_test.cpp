@@ -8,11 +8,11 @@
 
 namespace {
 
-bool TestControllerReadSequence(std::span<const uint8_t> image, uint32_t address, uint16_t tail) {
+bool TestControllerReadSequence(std::span<uint8_t> image, uint32_t address, uint16_t tail) {
     using cerfcore::DocG4NandRead;
     using namespace cerfcore::doc_g4_register;
     cerfcore::DocG4NandController controller;
-    if (!controller.SetRawImage(image) || !controller.Ready()
+    if (!controller.SetRawImage(image, {}) || !controller.Ready()
         || controller.Write(kFlashSequence, 0x03, 2, false)
         || !controller.Write(kEccConfiguration, 0x07, 2, true)
         || !controller.Write(kFlashSequence, 0x03, 2, true)
@@ -47,8 +47,13 @@ bool TestFullSectorRead() {
     if (!TestControllerReadSequence(image, address, 0x126D)) return false;
 
     DocG4NandRead read;
+    size_t write_offset = 0;
+    uint32_t write_size = 0;
     if (read.SetRawImage(std::span{image}.first(image.size() - 1)) || read.BeginSectorRead(true)
-        || !read.SetRawImage(image) || read.BeginSectorRead(true)
+        || !read.SetRawImage(image, [&](size_t offset, uint32_t bytes) {
+            write_offset = offset;
+            write_size = bytes;
+        }) || read.BeginSectorRead(true)
         || !read.SelectPage(address + 1) || read.BeginSectorRead(true)
         || !read.SelectPage(address) || !read.BeginSectorRead(true)
         || read.ReadData(4) || read.ReadData(2) != 0x71u || read.ReadLatchedTail()
@@ -119,9 +124,12 @@ bool TestFullSectorRead() {
     image[adjacent_start] = 0x5A;
     image[adjacent_start + 1] = 0xA5;
     if (!read.EraseBlockForRow(row + 1)) return false;
+    constexpr size_t block_bytes = DocG4NandRead::kRowsPerEraseBlock * DocG4NandRead::kRowBytes;
+    if (write_offset != (row / DocG4NandRead::kRowsPerEraseBlock) * block_bytes ||
+        write_size != block_bytes) return false;
     read.ResetController();
     if (!read.SelectPage(address) || !read.BeginRawRead() || read.ReadData(2) != 0x71u
-        || read.ReadData(2) != 0xFFFFu || image[start] != byte_at(0)) return false;
+        || read.ReadData(2) != 0xFFFFu || image[start] != 0xFFu) return false;
     if (!read.SelectPage(adjacent_row << 16) || !read.BeginRawRead() || read.ReadData(2) != 0x51u
         || read.ReadData(2) != 0xA55Au) return false;
 
@@ -131,12 +139,13 @@ bool TestFullSectorRead() {
     program[1] = 0x0F;
     if (read.ProgramSector(row, DocG4NandRead::kSectorsPerRow, program)
         || !read.ProgramSector(row, sector_in_row, program)) return false;
+    if (write_offset != start || write_size != program.size()) return false;
     program[0] = 0xA5;
     program[1] = 0xFF;
     if (!read.ProgramSector(row, sector_in_row, program) || !read.SelectPage(address)
         || !read.BeginRawRead() || read.ReadData(2) != 0x51u || read.ReadData(2) != 0x0FA0u) return false;
     return read.EraseBlockForRow(row) && read.SelectPage(address) && read.BeginRawRead()
-        && read.ReadData(2) == 0x51u && read.ReadData(2) == 0xFFFFu && image[start] == byte_at(0);
+        && read.ReadData(2) == 0x51u && read.ReadData(2) == 0xFFFFu && image[start] == 0xFFu;
 }
 
 }

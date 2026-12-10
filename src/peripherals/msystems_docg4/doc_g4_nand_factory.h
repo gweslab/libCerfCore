@@ -11,7 +11,7 @@ namespace cerfcore {
 class DocG4NandFactory : public Service {
 public:
     using Service::Service;
-    virtual bool BuildImage(std::span<const uint8_t> storage, std::vector<uint8_t>& image) const = 0;
+    virtual bool BuildImage(std::vector<uint8_t>& image) const = 0;
 };
 
 }

@@ -2,11 +2,15 @@
 
 #include "doc_g4_nand_read.h"
 
+#include <utility>
+
 namespace cerfcore {
 
 class DocG4NandController {
 public:
-    bool SetRawImage(std::span<const uint8_t> image) { return nand_read_.SetRawImage(image); }
+    bool SetRawImage(std::span<uint8_t> image, DocG4NandRead::Persist persist) {
+        return nand_read_.SetRawImage(image, std::move(persist));
+    }
     bool Quiescent() const;
     bool Ready() const;
     bool UsesDataLatch() const;

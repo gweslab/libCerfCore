@@ -1,9 +1,16 @@
 #include "asus_galaxy_family_id.h"
+#include "asus_galaxy_system_volume.h"
+#include "../../boot/asus_galaxy_image.h"
 #include "../../peripherals/msystems_docg4/doc_g4_nand_factory.h"
 #include "../../peripherals/msystems_docg4/doc_g4_nand_read.h"
+#include "../../peripherals/msystems_docg4/doc_g4_nand_store.h"
 
 #include <cerfcore/boards/board_context.h>
 #include <cerfcore/core/cerf_emulator.h>
+#include <cerfcore/core/cerf_paths.h>
+#include <cerfcore/core/device_config.h>
+#include <cerfcore/core/fatal.h>
+#include <cerfcore/core/host_file_bytes.h>
 
 #include <cerfcore/core/byte_order.h>
 
@@ -21,18 +28,15 @@ using cerf::le::U32;
 constexpr size_t kSectorDataBytes = 512;
 constexpr size_t kSpareCheckedBytes = 8;
 constexpr size_t kRecordBytes = DocG4NandRead::kSectorBytes;
-constexpr size_t kSectorsPerRow = DocG4NandRead::kSectorsPerRow;
-constexpr size_t kSectorsPerBlock = DocG4NandRead::kRowsPerEraseBlock * kSectorsPerRow;
-constexpr size_t kReliableSectorsPerBlock = kSectorsPerBlock / 2;
-constexpr size_t kReliableBlocks = 4;
-constexpr size_t kReliableStartBlock = 8;
+using asus_galaxy::kSectorsPerBlock;
+using asus_galaxy::kReliableSectorsPerBlock;
+using asus_galaxy::kReliableBlocks;
 constexpr size_t kWritableStartBlock = 0xBA;
-constexpr uint32_t kSystemVolumeBytes = 0x02900000;
 constexpr uint32_t kUserVolumeBytes = 0x04B00000;
 constexpr uint32_t kCalibrationVolumeBytes = 0x00300000;
 
 std::span<uint8_t, kRecordBytes> Record(std::vector<uint8_t>& image, size_t physical_sector) {
-    return std::span<uint8_t, kRecordBytes>(image.data() + physical_sector * kRecordBytes, kRecordBytes);
+    return std::span<uint8_t, kRecordBytes>(image.data() + DocG4NandStore::kBootBlockBytes + physical_sector * kRecordBytes, kRecordBytes);
 }
 
 void SetEcc(std::span<uint8_t, kRecordBytes> sector) {
@@ -74,7 +78,7 @@ void BuildMediaHeader(std::vector<uint8_t>& image) {
         0x149, 0x136, 0xE, 3, 2, 0xB9, 0x1FF, 0xB7, 0x1C700000, 0xFF, 8, 1,
     };
     auto header = Record(image, 0xA00);
-    std::ranges::fill(header, 0);
+    std::ranges::fill(header, uint8_t{0});
     std::ranges::copy(std::string_view("CNAND"), header.begin());
     Put32(header.data() + 0x10, 2);
     std::ranges::copy(std::string_view("6320_"), header.begin() + 0x1C);
@@ -95,7 +99,7 @@ void BuildWritablePartition(std::vector<uint8_t>& image) {
         0x80, 1, 1, 0, 0x06, 0, 0xCA, 0xD2,
     };
     auto mbr = Record(image, kWritableStartBlock * kSectorsPerBlock);
-    std::ranges::fill(mbr.first<kSectorDataBytes>(), 0);
+    std::ranges::fill(mbr.first<kSectorDataBytes>(), uint8_t{0});
     mbr[0] = 0xE9;
     mbr[1] = 0xFD;
     mbr[2] = 0xFF;
@@ -108,15 +112,15 @@ void BuildWritablePartition(std::vector<uint8_t>& image) {
 
 bool SeedAsusGalaxyNand(std::span<const uint8_t> disk, std::vector<uint8_t>& image) {
     constexpr size_t kCapFormatOffset = 0x1404;
-    if (disk.size() != kSystemVolumeBytes || U32(disk.data(), kCapFormatOffset) != 3
+    if (disk.size() != asus_galaxy::kSystemBytes || U32(disk.data(), kCapFormatOffset) != 3
         || U32(disk.data(), kCapFormatOffset + 4) != 2
-        || U32(disk.data(), kCapFormatOffset + 8) != kSystemVolumeBytes
+        || U32(disk.data(), kCapFormatOffset + 8) != asus_galaxy::kSystemBytes
         || U32(disk.data(), kCapFormatOffset + 12) != kUserVolumeBytes
         || U32(disk.data(), kCapFormatOffset + 16) != kCalibrationVolumeBytes) {
         return false;
     }
 
-    image.assign(DocG4NandRead::kRawImageBytes, 0xFF);
+    image.assign(DocG4NandStore::kBootBlockBytes + DocG4NandRead::kRawImageBytes, 0xFF);
     BuildChipInfo(image);
     BuildMediaHeader(image);
 
@@ -125,11 +129,7 @@ bool SeedAsusGalaxyNand(std::span<const uint8_t> disk, std::vector<uint8_t>& ima
         const bool reliable = lba < kReliableAreaSectors;
         const size_t area_lba = reliable ? lba : lba - kReliableAreaSectors;
         const size_t slots_per_unit = reliable ? kReliableSectorsPerBlock : kSectorsPerBlock;
-        // TrueFFS uses only the first row of each reliable row pair.
-        const size_t physical = reliable
-            ? kReliableStartBlock * kSectorsPerBlock + (area_lba / kSectorsPerRow) * (2 * kSectorsPerRow)
-              + area_lba % kSectorsPerRow
-            : (kReliableStartBlock + kReliableBlocks) * kSectorsPerBlock + area_lba;
+        const size_t physical = asus_galaxy::SystemPhysicalSector(lba);
         const size_t unit = area_lba / slots_per_unit + (reliable ? 0 : kReliableBlocks);
         auto sector = Record(image, physical);
         std::ranges::copy(disk.subspan(lba * kSectorDataBytes, kSectorDataBytes), sector.begin());
@@ -147,8 +147,21 @@ public:
         return emu_.Get<BoardContext>().GetBoardFamilyId() == BoardFamilyId::AsusGalaxy;
     }
 
-    bool BuildImage(std::span<const uint8_t> storage, std::vector<uint8_t>& image) const override {
-        return SeedAsusGalaxyNand(storage, image);
+    bool BuildImage(std::vector<uint8_t>& image) const override {
+        const auto& cfg = emu_.Get<DeviceConfig>();
+        std::vector<uint8_t> cap;
+        if (cfg.rom_primary.empty() ||
+            !TryReadHostFileBytes(ResolveDeviceFile(cfg.device_name, cfg.rom_primary), cap)) return false;
+
+        cerf::rom_image_parse::AsusGalaxyImage package;
+        std::string error;
+        if (!cerf::rom_image_parse::DecodeAsusGalaxyCap(cap, package, error)) {
+            emu_.Get<Fatal>().UserError("%s", error.c_str());
+        }
+        if (package.ipl.size() != DocG4NandStore::kBootBlockBytes ||
+            !SeedAsusGalaxyNand(package.storage, image)) return false;
+        std::ranges::copy(package.ipl, image.begin());
+        return true;
     }
 };
 

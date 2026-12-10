@@ -21,5 +21,6 @@ struct AsusGalaxyImage {
 bool IsAsusGalaxyCap(std::span<const uint8_t> raw);
 bool DecodeAsusGalaxyCap(std::span<const uint8_t> raw, AsusGalaxyImage& out,
                         std::string& error);
+bool DecodeAsusGalaxyStorageXip(std::span<const uint8_t> disk, std::vector<uint8_t>& xip);
 
 }

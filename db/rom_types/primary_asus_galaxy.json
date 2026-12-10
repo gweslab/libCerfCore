@@ -1,1 +1,1 @@
-{ "id": "primary", "name": "ASUS Galaxy Upgrade Package", "board_family_ids": ["asus_galaxy"], "formats": ["cap"] }
+{ "id": "primary", "name": "ASUS Galaxy Upgrade Package", "board_family_ids": ["asus_galaxy"], "formats": ["cap"], "optional_for_storage_ids": ["nand"] }

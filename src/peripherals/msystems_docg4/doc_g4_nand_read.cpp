@@ -4,6 +4,7 @@
 #include <cerfcore/state/state_stream.h>
 
 #include <algorithm>
+#include <utility>
 
 namespace cerfcore {
 
@@ -32,38 +33,29 @@ uint8_t ComputeDocG4HammingParity(std::span<const uint8_t, 7> data) {
     return parity ^ 1;
 }
 
-bool DocG4NandRead::SetRawImage(std::span<const uint8_t> image) {
+bool DocG4NandRead::SetRawImage(std::span<uint8_t> image, Persist persist) {
     if (image.size() != kRawImageBytes) return false;
     raw_image_ = image;
-    erased_blocks_.fill(0);
-    programmed_sectors_.clear();
+    persist_ = std::move(persist);
     ResetTransfer();
     return true;
 }
 
 bool DocG4NandRead::EraseBlockForRow(uint16_t row) {
     if (!HasRawImage()) return false;
-    const size_t block = row / kRowsPerEraseBlock;
-    const uint32_t first = static_cast<uint32_t>(block * kRowsPerEraseBlock * kSectorsPerRow);
-    const uint32_t next = first + static_cast<uint32_t>(kRowsPerEraseBlock * kSectorsPerRow);
-    programmed_sectors_.erase(programmed_sectors_.lower_bound(first), programmed_sectors_.lower_bound(next));
-    erased_blocks_[block] = 1;
+    constexpr uint32_t block_bytes = kRowsPerEraseBlock * kRowBytes;
+    const size_t offset = (row / kRowsPerEraseBlock) * block_bytes;
+    std::ranges::fill(raw_image_.subspan(offset, block_bytes), uint8_t{0xFF});
+    if (persist_) persist_(offset, block_bytes);
     return true;
 }
 
 bool DocG4NandRead::ProgramSector(uint16_t row, size_t subpage, std::span<const uint8_t, kSectorBytes> data) {
     if (!HasRawImage() || subpage >= kSectorsPerRow) return false;
-    const uint32_t sector = static_cast<uint32_t>(size_t{row} * kSectorsPerRow + subpage);
-    auto [it, inserted] = programmed_sectors_.try_emplace(sector);
-    if (inserted) {
-        if (erased_blocks_[row / kRowsPerEraseBlock]) {
-            it->second.fill(0xFF);
-        } else {
-            const auto original = raw_image_.subspan(size_t{sector} * kSectorBytes, kSectorBytes);
-            std::copy(original.begin(), original.end(), it->second.begin());
-        }
-    }
-    for (size_t i = 0; i < kSectorBytes; ++i) it->second[i] &= data[i];
+    const size_t offset = size_t{row} * kRowBytes + subpage * kSectorBytes;
+    auto sector = raw_image_.subspan(offset, kSectorBytes);
+    for (size_t i = 0; i < kSectorBytes; ++i) sector[i] &= data[i];
+    if (persist_) persist_(offset, kSectorBytes);
     return true;
 }
 
@@ -218,12 +210,6 @@ void DocG4NandRead::ResetController() {
 }
 
 void DocG4NandRead::SaveState(StateWriter& writer) const {
-    writer.WriteBytes("nand_erased_blocks", erased_blocks_.data(), erased_blocks_.size());
-    writer.Write("nand_programmed_count", static_cast<uint32_t>(programmed_sectors_.size()));
-    for (const auto& [index, bytes] : programmed_sectors_) {
-        writer.Write("nand_programmed_index", index);
-        writer.WriteBytes("nand_programmed_data", bytes.data(), bytes.size());
-    }
     writer.Write("nand_read_transfer", transfer_);
     writer.Write("nand_read_row", row_);
     writer.Write("nand_read_column", column_);
@@ -231,26 +217,10 @@ void DocG4NandRead::SaveState(StateWriter& writer) const {
     writer.Write("nand_read_selected", page_selected_);
     writer.Write("nand_read_status_pending", status_pending_);
     writer.Write("nand_read_first_status", first_status_);
+    if (page_selected_) writer.WriteBytes("nand_read_page", page_.data(), page_.size());
 }
 
 void DocG4NandRead::RestoreState(StateReader& reader) {
-    reader.ReadBytes("nand_erased_blocks", erased_blocks_.data(), erased_blocks_.size());
-    uint32_t count = 0;
-    reader.Read("nand_programmed_count", count);
-    if (count > kRowCount * kSectorsPerRow) {
-        throw StateImageRejected("too many programmed DiskOnChip sectors");
-    }
-    programmed_sectors_.clear();
-    for (uint32_t i = 0; i < count; ++i) {
-        uint32_t index = 0;
-        reader.Read("nand_programmed_index", index);
-        if (index >= kRowCount * kSectorsPerRow) {
-            throw StateImageRejected("invalid programmed DiskOnChip sector");
-        }
-        auto [it, inserted] = programmed_sectors_.try_emplace(index);
-        if (!inserted) throw StateImageRejected("duplicate programmed DiskOnChip sector");
-        reader.ReadBytes("nand_programmed_data", it->second.data(), it->second.size());
-    }
     reader.Read("nand_read_transfer", transfer_);
     reader.Read("nand_read_row", row_);
     reader.Read("nand_read_column", column_);
@@ -258,12 +228,8 @@ void DocG4NandRead::RestoreState(StateReader& reader) {
     reader.Read("nand_read_selected", page_selected_);
     reader.Read("nand_read_status_pending", status_pending_);
     reader.Read("nand_read_first_status", first_status_);
-    if (!HasRawImage() && (count != 0 || AllowsWordReads() || transfer_ == Transfer::Hamming
-        || std::any_of(erased_blocks_.begin(), erased_blocks_.end(), [](uint8_t byte) { return byte != 0; }))) {
-        throw StateImageRejected("the DiskOnChip NAND backing is missing");
-    }
     if (page_selected_) {
-        LoadPage();
+        reader.ReadBytes("nand_read_page", page_.data(), page_.size());
         CalculateSyndrome();
     } else {
         syndrome_.fill(0);
@@ -271,18 +237,9 @@ void DocG4NandRead::RestoreState(StateReader& reader) {
 }
 
 void DocG4NandRead::LoadPage() {
-    if (!raw_image_.empty()) {
-        if (erased_blocks_[row_ / kRowsPerEraseBlock]) {
-            page_.fill(0xFF);
-        } else {
-            const auto row = raw_image_.subspan(size_t{row_} * kRowBytes, kRowBytes);
-            std::copy(row.begin(), row.end(), page_.begin());
-        }
-        const uint32_t first = static_cast<uint32_t>(size_t{row_} * kSectorsPerRow);
-        for (auto it = programmed_sectors_.lower_bound(first);
-             it != programmed_sectors_.end() && it->first < first + kSectorsPerRow; ++it) {
-            std::copy(it->second.begin(), it->second.end(), page_.begin() + (it->first - first) * kSectorBytes);
-        }
+    if (HasRawImage()) {
+        const auto row = raw_image_.subspan(size_t{row_} * kRowBytes, kRowBytes);
+        std::ranges::copy(row, page_.begin());
         return;
     }
     page_.fill(0xFF);

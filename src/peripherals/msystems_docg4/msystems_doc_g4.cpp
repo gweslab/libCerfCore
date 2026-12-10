@@ -3,27 +3,20 @@
 #include "../../core/board_parts.h"
 #include "../floating_bus.h"
 #include "../peripheral_dispatcher.h"
-#include "doc_g4_nand_factory.h"
 #include "doc_g4_nand_controller.h"
 #include "doc_g4_nand_registers.h"
+#include "doc_g4_nand_store.h"
 #include "msystems_diskonchip_g4_part_id.h"
 #include <cerfcore/boot/guest_cold_boot.h>
-#include <cerfcore/boot/rom_parser_service.h>
 #include <cerfcore/core/byte_order.h>
 #include <cerfcore/core/cerf_emulator.h>
-#include <cerfcore/core/cerf_paths.h>
-#include <cerfcore/core/device_config.h>
 #include <cerfcore/core/fatal.h>
-#include <cerfcore/core/host_file_bytes.h>
-#include <cerfcore/core/log.h>
-#include <cerfcore/platform/host_file.h>
 #include <cerfcore/state/state_stream.h>
 
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <utility>
-#include <vector>
 
 namespace cerfcore {
 
@@ -99,9 +92,13 @@ public:
     }
 
     void OnReady() override {
-        const auto& parser = emu_.Get<RomParserService>();
-        if (parser.Ok()) boot_block_ = parser.Primary().asus_galaxy_ipl;
-        OpenRawNand(parser);
+        auto& store = emu_.Get<DocG4NandStore>();
+        boot_block_ = store.BootBlock();
+        if (!nand_.SetRawImage(store.Nand(), [&store](size_t offset, uint32_t length) {
+                store.PersistNand(offset, length);
+            })) {
+            emu_.Get<Fatal>().Die("DiskOnChip G4 has an invalid NAND geometry");
+        }
         emu_.Get<GuestColdBoot>().RegisterReplay([this] { ResetForOsEntry(); });
         emu_.Get<PeripheralDispatcher>().Register(this);
     }
@@ -162,28 +159,6 @@ public:
     }
 
 private:
-    void OpenRawNand(const RomParserService& parser) {
-        const auto& cfg = emu_.Get<DeviceConfig>();
-        const auto path = ResolveDeviceFile(cfg.device_name, cfg.storage_nand);
-        if (!host_platform::HostPathExists(path)) {
-            auto* factory = emu_.TryGet<DocG4NandFactory>();
-            if (!factory || !parser.Ok()) return;
-            if (!factory->BuildImage(parser.Primary().container_storage, raw_nand_)
-                || !nand_.SetRawImage(raw_nand_)) {
-                emu_.Get<Fatal>().Die("DiskOnChip G4: unsupported factory flash layout in the ROM package");
-            }
-            LOG(SocNand, "DiskOnChip G4: initialized flash from the ROM package\n");
-            return;
-        }
-        uint64_t size = 0;
-        if (!host_platform::HostRegularFileSize(path, size) || size != DocG4NandRead::kRawImageBytes
-            || !TryReadHostFileBytes(path, raw_nand_) || !nand_.SetRawImage(raw_nand_)) {
-            emu_.Get<Fatal>().Die("DiskOnChip G4: cannot load 128 MiB NAND with 16 spare bytes per sector from '%s'",
-                                 path.c_str());
-        }
-        LOG(SocNand, "DiskOnChip G4: loaded raw NAND image '%s'\n", path.c_str());
-    }
-
     bool CanPowerDown() const {
         return flash_control_ == 0 && nand_.Quiescent();
     }
@@ -405,7 +380,6 @@ private:
     uint8_t device_select_ = kConnectedDeviceId;
     uint8_t flash_control_ = 0;
     uint8_t nand_init_control_ = 0;
-    std::vector<uint8_t> raw_nand_;
     DocG4NandController nand_;
     FloatingBus floating_bus_;
 };

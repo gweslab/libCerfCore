@@ -132,6 +132,12 @@ int main() {
         if (!result.storage.empty()) {
             Check(le::U32(result.storage.data(), result.storage.size() - 4) == 0,
                   "bootloader clears storage checksum", failures);
+            std::vector<uint8_t> stored_xip;
+            Check(ri::DecodeAsusGalaxyStorageXip(result.storage, stored_xip) && stored_xip == result.xip,
+                  "storage OS partition decodes without the CAP", failures);
+            result.storage[0x1FE] = 0;
+            Check(!ri::DecodeAsusGalaxyStorageXip(result.storage, stored_xip) && stored_xip == result.xip,
+                  "invalid storage partition table leaves the kernel untouched", failures);
         }
         Check(raw == original, "original package preserved", failures);
     }

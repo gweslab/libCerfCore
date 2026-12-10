@@ -1,0 +1,7 @@
+{
+  "id": "nand",
+  "name": "DiskOnChip G4",
+  "picker_type": "existing_or_point",
+  "board_family_ids": ["asus_galaxy"],
+  "formats": ["img"]
+}

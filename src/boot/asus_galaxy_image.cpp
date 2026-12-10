@@ -106,6 +106,23 @@ bool ExpandSrpx(std::span<const uint8_t> bytes, std::vector<uint8_t>& out) {
 
 }
 
+bool DecodeAsusGalaxyStorageXip(std::span<const uint8_t> disk, std::vector<uint8_t>& xip) {
+    std::array<Partition, 4> partitions{};
+    if (!ReadPartitions(disk, partitions)) return false;
+
+    const Partition* os = nullptr;
+    for (const auto& partition : partitions) {
+        if (partition.type != 0x23) continue;
+        if (os) return false;
+        os = &partition;
+    }
+    if (!os) return false;
+    std::vector<uint8_t> decoded;
+    if (!ExpandSrpx(disk.subspan(os->offset, os->size), decoded)) return false;
+    xip = std::move(decoded);
+    return true;
+}
+
 bool IsAsusGalaxyCap(std::span<const uint8_t> raw) {
     constexpr size_t signature_offset = kLanguageBytes + 4;
     if (raw.size() < signature_offset + kIplSignature.size()) return false;
