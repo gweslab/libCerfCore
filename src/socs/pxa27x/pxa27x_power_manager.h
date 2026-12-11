@@ -38,7 +38,7 @@ public:
     void LatchWatchdogReset() override;
     void ReportOnlyWarmReset() override;
 
-    void OnInputEdges(uint32_t rose, uint32_t fell) override;
+    void OnInputEdges(uint32_t bank, uint32_t rose, uint32_t fell) override;
 
     bool RtcWakeEnabled() const;
     void LatchRtcWakeEdge();
@@ -52,6 +52,7 @@ private:
     void OnResetLine(ResetLineKind kind);
     void OnSleepExitRelease();
     void OnSleepEntry();
+    bool PollKeypadWake();
     void ResetForSleepExit();
     void ResetAll(bool keep_gprod);
     void WritePssr(uint32_t value);

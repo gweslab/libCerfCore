@@ -34,6 +34,8 @@ constexpr uint16_t kPoll = 1u << 9, kCtc = 1u << 8, kSelMask = 0x00FEu;
 constexpr uint16_t kCoo  = 1u << 0;
 constexpr uint16_t kPden = 1u << 11;
 constexpr uint16_t kPadcpd = 1u << 15;
+constexpr uint16_t kPenStatus = 1u << 15;  // Table 50, register 7Ah PNDN.
+constexpr uint16_t kPenPowerMask = 3u << 14;  // Table 47, register 78h PRP.
 /* Cirrus Logic WM9713L Rev 4.0 Table 48 (page 71): CR 00 every 512, 01 every 400, 10 every 312, 11
    every 256 AC-Link frames; Table 50 (page 73): ADCSRC 001 X, 010 Y, 011 pressure. */
 constexpr uint32_t kCrFrames[4] = {512u, 400u, 312u, 256u};
@@ -227,7 +229,7 @@ uint16_t Wm9713Codec::GpioSlotStatus(uint64_t frame) {
 }
 
 bool Wm9713Codec::PenXnor(uint64_t frame) const {
-    if ((reg_[kRegDigitiserPower] >> 14) == 0u) return false;
+    if ((reg_[kRegDigitiserPower] & kPenPowerMask) == 0u) return false;
     const bool active_high = (reg_[kRegGpioPolarity] & kGpioPenDown) != 0u;
     return digitiser_.PenDownAt(frame) == active_high;
 }
@@ -256,7 +258,12 @@ uint16_t Wm9713Codec::ReadReg(uint32_t reg, uint64_t frame) {
     case kRegDigitiser1:
         return static_cast<uint16_t>((reg_[reg] & ~kPoll) |
                                      (stalled_poll_ || digitiser_.Polling(frame) ? kPoll : 0u));
-    case kRegDigitiserRd: return ReadResultRegister(frame, reg_[kRegDigitiserRd]);
+    case kRegDigitiserRd: {
+        const uint16_t result = ReadResultRegister(frame, reg_[kRegDigitiserRd]);
+        const bool detecting = (reg_[kRegDigitiserPower] & kPenPowerMask) != 0u;
+        const bool down = detecting && digitiser_.PenDownAt(frame);
+        return static_cast<uint16_t>((result & ~kPenStatus) | (down ? kPenStatus : 0u));
+    }
     default:              return Peek(reg);
     }
 }

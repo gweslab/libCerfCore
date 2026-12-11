@@ -9,8 +9,8 @@ class PcmciaSlot;
 
 /* 16-bit PC Card static-window router. PA 0x20000000; socket = bit 28
    (256 MB each), region = bits 27:26 (64 MB: 0 I/O, 1 reserved, 2
-   attribute, 3 common). Layout verified identical on SA-1110 (Dev Man
-   Fig 10-21) and PXA255 (Dev Man 278693 Fig 6-26, p6-64). */
+   attribute, 3 common). See SA-1110 Fig 10-21, PXA255 Fig 6-26 and
+   PXA27x Fig 6-6 in the respective developer manuals. */
 class PcmciaSpaceRouter : public Peripheral {
 public:
     using Peripheral::Peripheral;

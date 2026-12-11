@@ -12,7 +12,7 @@ public:
 
 private:
     bool IsDevicePresent();
-    bool HasEmmcStore();
+    bool HasBootStorage();
 };
 
 }

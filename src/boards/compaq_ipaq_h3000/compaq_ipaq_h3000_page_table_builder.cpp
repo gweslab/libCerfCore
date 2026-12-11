@@ -71,11 +71,7 @@ public:
 };
 
 uint32_t CompaqIpaqH3000PageTableBuilder::VaToPa(uint32_t va) const {
-    for (const auto& e : kOat) {
-        if (va >= e.va_base && va < e.va_base + e.size) {
-            return e.pa_base + (va - e.va_base);
-        }
-    }
+    if (auto pa = FindMappedPhysicalAddress(kOat, va)) return *pa;
     emu_.Get<Fatal>().Die("CompaqIpaqH3000PageTableBuilder::VaToPa: VA 0x%08X outside "
                           "every OAT band (nk.exe + 0x13F4)", va);
 }

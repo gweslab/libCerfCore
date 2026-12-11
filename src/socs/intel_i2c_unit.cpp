@@ -90,7 +90,7 @@ void IntelI2cUnit::StartAddress(I2cSlave* slave) {
     address_  = static_cast<uint8_t>((idbr_ >> 1) & 0x7Fu);
     isr_     |= kIsrIte | kIsrUb;
     if (slave != nullptr) slave->BusStart();
-    selected_ = slave != nullptr && slave->MatchesAddress(address_);
+    selected_ = slave != nullptr && slave->AcceptsAddress(address_, reading_);
     if (!selected_) {
         NoAcknowledge(slave);
         return;

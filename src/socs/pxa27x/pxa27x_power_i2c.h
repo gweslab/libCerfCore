@@ -23,7 +23,7 @@ public:
 
     void SaveState(StateWriter& w) override;
     void RestoreState(StateReader& r) override;
-    void PostRestore() override { UpdateIrq(); }
+    void PostRestore() override;
 
     void ResetRegisters();
     void SequencerTransmitted(uint8_t last_byte, bool stop);

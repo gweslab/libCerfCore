@@ -74,11 +74,7 @@ public:
 };
 
 uint32_t HpJornada820PageTableBuilder::VaToPa(uint32_t va) const {
-    for (const auto& e : kOat) {
-        if (va >= e.va_base && va < e.va_base + e.size) {
-            return e.pa_base + (va - e.va_base);
-        }
-    }
+    if (auto pa = FindMappedPhysicalAddress(kOat, va)) return *pa;
     emu_.Get<Fatal>().Die("HpJornada820PageTableBuilder::VaToPa: VA 0x%08X outside "
                           "every OAT band (nk.exe firmware table @ 0x8000114C)", va);
 }

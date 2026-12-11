@@ -36,6 +36,7 @@ public:
     void Attach(uint64_t osc_num, uint64_t osc_den);
     void SetExtLand(ExtLand fn) { ext_land_ = std::move(fn); }
     void JoinHostSync();
+    void SetExtTickEnabled(std::function<bool()> fn) { ext_tick_enabled_ = std::move(fn); }
 
     void Advance();
     void Rearm();
@@ -105,6 +106,7 @@ private:
     Traits                traits_;
     std::function<void()> on_status_;
     ExtLand               ext_land_;
+    std::function<bool()> ext_tick_enabled_;
     OscillatorTicks       osc_{emu_, true};
     Core                  core_;
 

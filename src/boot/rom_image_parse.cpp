@@ -460,7 +460,7 @@ void ParseModulesAndFiles(std::span<const uint8_t> flat,
 }
 
 bool ReadImgfsSuperblock(std::span<const uint8_t> bytes, size_t off, ImgfsSuperblock& out) {
-    if (off + kImgfsSbSize > bytes.size()) return false;
+    if (off > bytes.size() || bytes.size() - off < kImgfsSbSize) return false;
     const uint8_t* h = bytes.data() + off;
     if (std::memcmp(h, kImgfsUuid, sizeof(kImgfsUuid)) != 0) return false;
     const uint32_t runs   = U32(h, kImgfsSbOffRuns);

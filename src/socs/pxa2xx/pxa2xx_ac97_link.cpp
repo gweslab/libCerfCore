@@ -201,13 +201,17 @@ void Pxa2xxAc97Link::AssertColdReset(uint64_t now) {
     off_           = false;
     requests_off_  = false;
     UpdateRun(now);
+    ClearControllerState(now);
+    if (codec_) codec_->ColdReset();
+}
+
+void Pxa2xxAc97Link::ClearControllerState(uint64_t now) {
     cmd_        = Cmd::None;
     cmd_absent_ = false;
     latch_ = 0u;
     cdone_ = sdone_ = rdcs_ = caip_ = ready_ = resume_ = gpi_ = gsci_ = false;
     gpio_shadow_ = 0u;
     for (Pxa2xxAc97LinkListener* l : listeners_) l->OnFifoReset(now, true);
-    if (codec_) codec_->ColdReset();
 }
 
 void Pxa2xxAc97Link::SetLinkOff(uint64_t now, bool off, bool discard_fifos) {
@@ -352,6 +356,17 @@ void Pxa2xxAc97Link::ResetLine() {
     Settle(now);
     bit_clock_->ResetLine();
     AssertColdReset(now);
+}
+
+void Pxa2xxAc97Link::ResetController() {
+    const uint64_t now = clock_->Cycles();
+    Settle(now);
+    off_ = true;
+    UpdateRun(now);
+    ClearControllerState(now);
+    off_ = false;
+    requests_off_ = false;
+    UpdateRun(now);
 }
 
 void Pxa2xxAc97Link::Save(StateWriter& w) {

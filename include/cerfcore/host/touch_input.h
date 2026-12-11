@@ -7,6 +7,7 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 
 namespace cerfcore {
@@ -50,6 +51,8 @@ public:
     std::string    SourceName()       const override { return kSourceName; }
     int            SourcePriority()   const override { return 0; }
     PointerKind    Kind()             const override { return PointerKind::Stylus; }
+
+    virtual std::chrono::seconds BootCalibrationWindow() const { return std::chrono::seconds{60}; }
 
 protected:
     virtual void PenDown    (int x, int y) = 0;

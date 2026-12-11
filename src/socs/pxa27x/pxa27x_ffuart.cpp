@@ -1,24 +1,18 @@
-#include "pxa27x_uart16550.h"
+#include "pxa27x_ffuart.h"
+
+#include "../uart_line_device.h"
 
 namespace cerfcore {
 
-namespace {
+void Pxa27xFfuart::SaveState(StateWriter& w) {
+    Pxa27xUart16550::SaveState(w);
+    if (board_peripheral_state_) board_peripheral_state_->SaveState(w);
+}
 
-/* Intel PXA27x Developer's Manual 280000-001 Table 28-7 (page 28-12): "UART1 -
-   Full Function UART 0x4010_0000". Table 25-2 (page 25-5): "IP[22] FFUART
-   Transmit or receive error in FFUART 22". */
-class Pxa27xFfuart : public Pxa27xUart16550 {
-public:
-    using Pxa27xUart16550::Pxa27xUart16550;
-
-    uint32_t MmioBase() const override { return 0x40100000u; }
-
-protected:
-    uint32_t    IntcBit() const override { return 22u; }
-    const char* Name()    const override { return "FFUART"; }
-};
-
-}  /* namespace */
+void Pxa27xFfuart::RestoreState(StateReader& r) {
+    Pxa27xUart16550::RestoreState(r);
+    if (board_peripheral_state_) board_peripheral_state_->RestoreState(r);
+}
 
 REGISTER_SERVICE(Pxa27xFfuart);
 

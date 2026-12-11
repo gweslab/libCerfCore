@@ -75,11 +75,7 @@ public:
 };
 
 uint32_t PangolinPageTableBuilder::VaToPa(uint32_t va) const {
-    for (const auto& e : kOat) {
-        if (va >= e.va_base && va < e.va_base + e.size) {
-            return e.pa_base + (va - e.va_base);
-        }
-    }
+    if (auto pa = FindMappedPhysicalAddress(kOat, va)) return *pa;
     emu_.Get<Fatal>().Die("PangolinPageTableBuilder::VaToPa: VA 0x%08X outside every "
                           "OAT band (nk.exe OEMAddressTable @ 0x8C1438DC)", va);
 }

@@ -72,7 +72,7 @@ public:
     void RaiseAbort(uint32_t va, uint32_t fault_status, uint32_t domain, cerfengine::ArmMmuAccess access);
 
     cerfengine::ArmResetResult Reset();
-    void SetPendingResumeMmu(uint32_t control, uint32_t ttbr0, uint32_t dacr);
+    void SetPendingResumeMmu(uint32_t control, uint32_t ttbr0, uint32_t dacr, uint32_t fcse_pid = 0);
     void SetPendingResumeAuxControl(uint32_t aux);
 
     static uint32_t CERFENGINE_FASTCALL ReadCcsidr(void* self);
@@ -120,6 +120,7 @@ private:
     uint32_t pending_control_ = 0;
     uint32_t pending_ttbr0_   = 0;
     uint32_t pending_dacr_    = 0;
+    uint32_t pending_fcse_pid_ = 0;
     bool     pending_aux_     = false;
     uint32_t pending_aux_value_ = 0;
 };

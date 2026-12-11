@@ -9,6 +9,7 @@
 #include <cerfcore/core/log.h>
 #include <cerfcore/core/user_config_writer.h>
 #include <cerfcore/host/host_presentation.h>
+#include <cerfcore/host/touch_input.h>
 #include <cerfcore/peripherals/cerf_virt/cerf_virt_config_apply.h>
 #include <cerfcore/socs/guest_cpu_reset.h>
 #include <cerfcore/state/state_boot_gate.h>
@@ -21,7 +22,6 @@ namespace {
 
 using Ms = std::chrono::milliseconds;
 
-constexpr std::chrono::seconds kWindowLength{60};
 constexpr Ms                   kTickInterval{500};
 constexpr uint32_t             kResolutionDrift = 50;
 
@@ -36,6 +36,7 @@ void AutoCalibration::OnReady() {
     config_        = &emu_.Get<DeviceConfig>();
     threads_       = &emu_.Get<InstanceThreads>();
     run_           = emu_.TryGet<CalibrationRun>();
+    if (auto* touch = emu_.TryGet<TouchInput>()) window_length_ = touch->BootCalibrationWindow();
     panel_         = emu_.Get<BoardDatabase>().FindBoard(config_->board_id)->lcd_panel_size;
     emu_.Get<GuestCpuReset>().RegisterResetListener([this](ResetLineKind) {
         if (emu_.Get<GuestCpuReset>().DeliveredResetWasResume()) return;
@@ -85,9 +86,9 @@ void AutoCalibration::BeginWindow() {
         std::lock_guard<std::mutex> lock(mutex_);
         if (stop_) return;
         window_active_ = true;
-        window_end_    = Clock::now() + kWindowLength;
+        window_end_    = Clock::now() + window_length_;
         dropped.swap(request_);
-        LOG(Cerf, "scanning for the calibration screen for %lld s\n", static_cast<long long>(kWindowLength.count()));
+        LOG(Cerf, "scanning for the calibration screen for %lld s\n", static_cast<long long>(window_length_.count()));
         EnsureWorkerLocked();
         wake_.notify_all();
     }
@@ -142,7 +143,7 @@ void AutoCalibration::Loop() {
         if (Clock::now() >= window_end_) {
             window_active_ = false;
             LOG(Cerf, "no calibration screen within %lld s, the boot scan ends\n",
-                static_cast<long long>(kWindowLength.count()));
+                static_cast<long long>(window_length_.count()));
             break;
         }
         lock.unlock();

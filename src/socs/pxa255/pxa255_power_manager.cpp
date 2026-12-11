@@ -90,7 +90,8 @@ void Pxa255PowerManager::ReportOnlyWarmReset() {
     rcsr_.store(kRcsrGpr, std::memory_order_release);
 }
 
-void Pxa255PowerManager::OnInputEdges(uint32_t rose, uint32_t fell) {
+void Pxa255PowerManager::OnInputEdges(uint32_t bank, uint32_t rose, uint32_t fell) {
+    if (bank != 0u) return;
     if (!asleep_.load(std::memory_order_acquire)) return;
     const uint32_t hits = ((rose & prer_.load(std::memory_order_acquire)) |
                            (fell & pfer_.load(std::memory_order_acquire))) &

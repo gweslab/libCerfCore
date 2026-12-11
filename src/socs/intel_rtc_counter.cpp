@@ -238,7 +238,8 @@ void IntelRtcCounter::Advance() {
 
 void IntelRtcCounter::Rearm() {
     Advance();
-    const uint64_t t = core_.TicksToInterrupt();
+    const uint64_t t = !core_.Stopped() && ext_tick_enabled_ && ext_tick_enabled_()
+        ? core_.TicksToEdge(1u) : core_.TicksToInterrupt();
     if (t == kNever) emu_.Get<GuestCycleClock>().Disarm(edge_ev_);
     else             osc_.ArmAt(edge_ev_, total_seen_ + t);
 }

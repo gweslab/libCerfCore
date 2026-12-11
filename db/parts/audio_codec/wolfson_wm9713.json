@@ -1,1 +1,1 @@
-{ "name": "Wolfson WM9713", "supported": true, "connections": [{ "board_family_ids": ["symbol_hamptons"] }] }
+{ "name": "Wolfson WM9713", "supported": true, "connections": [{ "board_family_ids": ["asus_galaxy", "symbol_hamptons"] }] }

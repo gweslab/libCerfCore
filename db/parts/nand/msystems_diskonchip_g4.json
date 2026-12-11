@@ -1,0 +1,5 @@
+{
+  "name": "M-Systems DiskOnChip G4",
+  "supported": true,
+  "connections": [{ "board_family_ids": ["asus_galaxy"] }]
+}

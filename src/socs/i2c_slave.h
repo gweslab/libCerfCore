@@ -20,6 +20,7 @@ public:
     virtual void PostRestore() {}
 
     virtual bool MatchesAddress(uint8_t slave_addr) const = 0;
+    virtual bool AcceptsAddress(uint8_t slave_addr, bool) const { return MatchesAddress(slave_addr); }
 
     virtual bool OwnsAddress(uint8_t slave_addr) const { return MatchesAddress(slave_addr); }
 

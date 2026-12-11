@@ -89,6 +89,7 @@ private:
     bool                    stop_           = false;
     bool                    busy_           = false;
     bool                    window_active_  = false;
+    std::chrono::seconds    window_length_{};
     Clock::time_point       window_end_;
     std::optional<Cycle>    request_;
     uint64_t                next_cycle_ = 1;

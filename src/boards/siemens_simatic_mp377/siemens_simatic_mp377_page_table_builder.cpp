@@ -9,6 +9,7 @@
 #include <cerfcore/core/log.h>
 
 #include <cstdint>
+#include <ranges>
 #include <vector>
 
 namespace cerfcore {
@@ -67,18 +68,12 @@ public:
 };
 
 uint32_t SiemensSimaticMp377PageTableBuilder::VaToPa(uint32_t va) const {
-    for (const auto& e : kOat) {
-        if (va >= e.va_base && va < e.va_base + e.size) {
-            return e.pa_base + (va - e.va_base);
-        }
-    }
+    if (auto pa = FindMappedPhysicalAddress(kOat, va)) return *pa;
 
-    for (const auto& e : kOat) {
-        const uint32_t alias_va = e.va_base | kOalUncachedAliasBit;
-        if (va >= alias_va && va < alias_va + e.size) {
-            return e.pa_base + (va - alias_va);
-        }
-    }
+    auto uncached = kOat | std::views::transform([](const OatEntry& entry) {
+        return DramRegion{entry.va_base | kOalUncachedAliasBit, entry.pa_base, entry.size};
+    });
+    if (auto pa = FindMappedPhysicalAddress(uncached, va)) return *pa;
 
     emu_.Get<Fatal>().Die("SiemensSimaticMp377PageTableBuilder::VaToPa: VA 0x%08X outside "
                           "MP377 OEMAddressTable/OALPAtoVA aliases (nk.exe 0x80409F00, sub_804420B8)",

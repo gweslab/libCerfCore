@@ -38,7 +38,7 @@ public:
     void LatchWatchdogReset() override;
     void ReportOnlyWarmReset() override;
 
-    void OnInputEdges(uint32_t rose, uint32_t fell) override;
+    void OnInputEdges(uint32_t bank, uint32_t rose, uint32_t fell) override;
 
     bool RtcAlarmWakeEnabled() const;
     void LatchRtcWakeEdge();

@@ -4,6 +4,7 @@
 #include <cerfcore/core/cerf_emulator.h>
 #include <cerfcore/core/fatal.h>
 #include <cerfcore/core/log.h>
+#include <cerfcore/host/guest_deep_sleep.h>
 #include <cerfcore/host/guest_power_notifier.h>
 #include <cerfcore/state/emulation_freeze.h>
 #include "../execution/engine_bridge.h"
@@ -103,7 +104,11 @@ void GuestCpuReset::RestoreState(StateReader& r) {
 void GuestCpuReset::OnResetDelivered() {
     const ResetLineKind kind =
         pending_kind_.exchange(ResetLineKind::Other, std::memory_order_acq_rel);
-    delivered_is_resume_ = pending_is_resume_.exchange(false, std::memory_order_acq_rel);
+    const bool resume_requested = pending_is_resume_.exchange(false, std::memory_order_acq_rel);
+    // A state restore can request a wake after a hardware reset has been queued.
+    delivered_is_resume_ = resume_requested && kind == ResetLineKind::Other;
+    if (resume_requested && !delivered_is_resume_)
+        emu_.Get<GuestDeepSleep>().ClearWakeCause();
     delivering_kind_.store(kind, std::memory_order_release);
     delivering_.store(true, std::memory_order_release);
     delivered_reported_warm_ = report_warm_pending_.exchange(false, std::memory_order_acq_rel);

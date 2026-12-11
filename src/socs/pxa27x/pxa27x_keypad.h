@@ -30,6 +30,7 @@ public:
     /* Intel PXA27x Developer's Manual 280000-001 Section 18.4.1: eight scan
        outputs and eight sense inputs support up to 64 keys. */
     void SetMatrixKey(uint32_t row, uint32_t col, bool pressed);
+    uint32_t PressedRows(uint32_t columns) const;
 
 private:
     /* Intel PXA27x Developer's Manual 280000-001 Table 18-14. */

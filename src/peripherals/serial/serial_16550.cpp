@@ -304,9 +304,17 @@ void Serial16550::WriteReg8(uint32_t offset, uint8_t value) {
     if (line_changed) port_.NotifyLineConfig(line_cfg);
 }
 
-bool Serial16550::RxEmpty() const {
+size_t Serial16550::RxOccupancy() const {
     std::lock_guard<std::mutex> lk(mu_);
-    return RxAvailLocked() == 0;
+    return RxAvailLocked();
+}
+
+bool Serial16550::RxEmpty() const { return RxOccupancy() == 0; }
+
+bool Serial16550::PackedFifoAccess(uint8_t bus_select) const {
+    std::lock_guard<std::mutex> lk(mu_);
+    const uint8_t mask = FCR_ENABLE | bus_select;
+    return (fcr_ & mask) == mask && (lcr_ & LCR_DLAB) == 0u;
 }
 
 void Serial16550::SetRxDrainCallback(RxDrainFn cb) { port_.SetRxDrainCallback(std::move(cb)); }

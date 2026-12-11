@@ -1,6 +1,5 @@
 #include <cerfcore/boards/board_context.h>
 #include <cerfcore/core/cerf_emulator.h>
-#include <cerfcore/core/fatal.h>
 #include "../../execution/guest_cycle_clock.h"
 #include "../../peripherals/ac97_codec.h"
 #include <cerfcore/peripherals/peripheral_base.h>
@@ -153,13 +152,11 @@ void Pxa27xAc97::ClearRegisters() {
 }
 
 void Pxa27xAc97::ResetLine() {
-    if (emu_.Get<GuestCpuReset>().DeliveredResetWasResume() && (gcr_ & kGcrNcrst) != 0u) {
-        emu_.Get<Fatal>().Die("Pxa27xAc97: sleep exit with GCR 0x%08X (nCRST set); not modelled", gcr_);
-    }
-    gcr_ = 0u;
+    gcr_ = emu_.Get<GuestCpuReset>().DeliveredResetWasResume() ? gcr_ & kGcrNcrst : 0u;
     ClearRegisters();
     link_->SetDmaRequestsMasked(false);
-    link_->ResetLine();
+    if (gcr_ & kGcrNcrst) link_->ResetController();
+    else                  link_->ResetLine();
 }
 
 /* Intel PXA27x Developer's Manual section 13.6.1 (page 13-16): "When GCR[nCRST] is 0b0, all other
